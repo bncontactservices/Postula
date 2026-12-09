@@ -4,6 +4,7 @@ import { pollSources } from "./veille";
 import { scoreJobs } from "./scoring";
 import { generateDocuments } from "./documents";
 import { createDrafts } from "./drafts";
+import { runFormAgents } from "./formulaires";
 
 // Worker de veille : relit les sources arrivées à échéance, puis note les
 // nouvelles offres. `--once` fait un seul passage (utile en test et en cron).
@@ -29,7 +30,8 @@ async function tick() {
     const scored = await scoreJobs();
     const generated = await generateDocuments();
     const drafts = await createDrafts();
-    log(`passage terminé : ${veille.sources} source(s) lue(s), ${veille.newJobs} nouvelle(s) offre(s), ${scored} offre(s) notée(s), ${generated} candidature(s) préparée(s), ${drafts} brouillon(s) Gmail`);
+    const forms = await runFormAgents();
+    log(`passage terminé : ${veille.sources} source(s) lue(s), ${veille.newJobs} nouvelle(s) offre(s), ${scored} offre(s) notée(s), ${generated} candidature(s) préparée(s), ${drafts} brouillon(s) Gmail, ${forms} formulaire(s) préparé(s)`);
   } catch (e) {
     log(`passage en échec : ${e instanceof Error ? e.message : e}`);
   }

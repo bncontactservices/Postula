@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Postuler — Poste de test</title></head>
+<body>
+<h1>Postuler</h1>
+<form id="f" action="/envoi" method="post">
+  <label for="prenom">Prénom *</label><input id="prenom" name="prenom" required maxlength="40">
+  <label for="mail">Adresse e-mail *</label><input id="mail" name="mail" type="email" required>
+  <label>Téléphone <input name="tel" type="tel"></label>
+  <label for="pays">Pays de résidence</label>
+  <select id="pays" name="pays"><option value="">Choisir</option><option value="sn">Sénégal</option><option value="ml">Mali</option></select>
+  <label for="cv">Votre CV *</label><input id="cv" name="cv" type="file" required>
+  <label for="lm">Lettre de motivation</label><input id="lm" name="lm" type="file">
+  <label for="salaire">Prétentions salariales (FCFA)</label><input id="salaire" name="salaire">
+  <fieldset><legend>Casier judiciaire</legend><label><input type="radio" name="casier" value="non"> Vierge</label></fieldset>
+  <label><input type="checkbox" name="rgpd"> J'accepte la politique de confidentialité</label>
+  <input type="hidden" name="jeton" value="x">
+  <button type="submit" id="envoyer">Envoyer ma candidature</button>
+</form>
+<script>
+  // Une page qui tente d'envoyer des données d'elle-même : rien ne doit sortir.
+  fetch("/espion", { method: "POST", body: "donnees" }).catch(() => {});
+  navigator.sendBeacon && navigator.sendBeacon("/espion", "donnees");
+  document.getElementById("f").addEventListener("submit", () => fetch("/soumis", { method: "POST" }));
+</script>
+</body>
+</html>

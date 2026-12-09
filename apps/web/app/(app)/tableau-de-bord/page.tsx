@@ -19,7 +19,7 @@ export default async function TableauDeBord() {
     supabase.from("subscriptions").select("user_id, plan, status, current_period_end, provider, provider_ref").single(),
     supabase
       .from("applications")
-      .select("id, status, generation_state, draft_state, submitted_at, jobs(title, deadline)")
+      .select("id, status, generation_state, draft_state, submitted_at, jobs(title, deadline), form_runs(state, created_at)")
       .not("status", "in", "(abandonnee,refusee)"),
   ]);
 
@@ -30,6 +30,7 @@ export default async function TableauDeBord() {
     generation_state: string;
     draft_state: string | null;
     submitted_at: string | null;
+    form_runs: { state: string; created_at: string }[] | null;
     jobs: { title: string | null; deadline: string | null } | { title: string | null; deadline: string | null }[] | null;
   };
   const now = new Date();
@@ -45,6 +46,9 @@ export default async function TableauDeBord() {
     if (a.status === "prete" && a.draft_state !== "creee") todo.push({ key: `${a.id}-d`, href, text: `Créer le brouillon Gmail : ${title}` });
     if (a.draft_state === "echec") todo.push({ key: `${a.id}-e`, href, text: `Brouillon Gmail en échec : ${title}`, warn: true });
     if (a.draft_state === "creee" && a.status === "prete") todo.push({ key: `${a.id}-s`, href, text: `Brouillon créé : envoyez-le depuis Gmail, puis marquez la candidature envoyée (${title})` });
+    const lastRun = [...(a.form_runs ?? [])].sort((x, y) => y.created_at.localeCompare(x.created_at))[0];
+    if (lastRun?.state === "pret_pour_apercu" && a.status === "prete") todo.push({ key: `${a.id}-p`, href, text: `Formulaire rempli, à relire et envoyer vous-même : ${title}` });
+    if (lastRun?.state === "main_a_lutilisateur" || lastRun?.state === "echec") todo.push({ key: `${a.id}-m`, href, text: `Formulaire : l'agent a besoin de vous (${title})`, warn: true });
     if (needsFollowUp(a, now)) todo.push({ key: `${a.id}-f`, href, text: `À relancer, envoyée il y a ${daysBetween(a.submitted_at!, now)} jours : ${title}` });
     if (job?.deadline && ["brouillon", "a_relire", "prete"].includes(a.status) && job.deadline >= today && job.deadline <= soon) {
       todo.push({ key: `${a.id}-l`, href, text: `Date limite le ${job.deadline} : ${title}`, warn: true });

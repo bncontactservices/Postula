@@ -8,7 +8,7 @@ export const PROMPTS = {
   systeme: "v1",
   "analyse-offre": "v2",
   "generation-documents": "v2",
-  formulaire: "v1",
+  formulaire: "v2",
 } as const;
 
 export type PromptName = keyof typeof PROMPTS;

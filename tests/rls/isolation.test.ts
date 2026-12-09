@@ -406,6 +406,57 @@ describe("envoi et suivi (S4)", () => {
   });
 });
 
+describe("agent de formulaires (S5)", () => {
+  const request = (user: string, url = "https://emploi.employeur.test/postuler") =>
+    as(db, "authenticated", user, (tx) =>
+      tx.query<{ request_form_run: string }>("select public.request_form_run($1::uuid, $2)", [ids.application, url]),
+    );
+  const setApp = (sql: string) =>
+    as(db, "service_role", null, (tx) => tx.query(`update applications set ${sql} where id = $1`, [ids.application]));
+  const finishRuns = () =>
+    as(db, "service_role", null, (tx) => tx.query("update form_runs set state = 'echec' where application_id = $1", [ids.application]));
+
+  it("exige le niveau d'autonomie 3", async () => {
+    await setApp("status = 'prete', generation_state = 'terminee'");
+    await finishRuns();
+    await as(db, "authenticated", alice, (tx) => tx.query("update profiles set autonomy_level = 2 where user_id = $1", [alice]));
+    await expect(request(alice)).rejects.toThrow(/autonomie insuffisante/);
+  });
+
+  it("exige des documents validés, une adresse https et le bon propriétaire", async () => {
+    await as(db, "authenticated", alice, (tx) => tx.query("update profiles set autonomy_level = 3 where user_id = $1", [alice]));
+    await as(db, "authenticated", bob, (tx) => tx.query("update profiles set autonomy_level = 3 where user_id = $1", [bob]));
+    await expect(request(alice, "http://emploi.employeur.test/postuler")).rejects.toThrow(/adresse invalide/);
+    await expect(request(alice, "https://u:p@emploi.employeur.test/")).rejects.toThrow(/adresse invalide/);
+    await expect(request(bob)).rejects.toThrow(/non prête/); // la candidature d'Alice n'est pas à Bob
+    await setApp("status = 'a_relire'");
+    await expect(request(alice)).rejects.toThrow(/non prête/);
+    await setApp("status = 'prete'");
+  });
+
+  it("crée un passage « en_attente », un seul actif à la fois", async () => {
+    await request(alice);
+    const run = await as(db, "service_role", null, (tx) =>
+      tx.query<{ state: string }>("select state from form_runs where application_id = $1 and state <> 'echec'", [ids.application]),
+    );
+    expect(run.rows).toEqual([{ state: "en_attente" }]);
+    await expect(request(alice)).rejects.toThrow(/déjà en cours/);
+  });
+
+  it("l'utilisateur lit ses passages mais ne les écrit pas", async () => {
+    expect(await count(alice, "form_runs")).toBeGreaterThan(0);
+    expect(await count(bob, "form_runs")).toBe(0);
+    await expect(
+      as(db, "authenticated", alice, (tx) => tx.query("update form_runs set state = 'soumis' where application_id = $1", [ids.application])),
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      as(db, "authenticated", alice, (tx) =>
+        tx.query("insert into form_runs (user_id, application_id, url) values ($1, $2, 'https://x.test/')", [alice, ids.application]),
+      ),
+    ).rejects.toThrow(/permission denied/);
+  });
+});
+
 describe("stockage", () => {
   it("chacun ne lit et n'écrit que dans son dossier", async () => {
     await as(db, "authenticated", alice, (tx) =>

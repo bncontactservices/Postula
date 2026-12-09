@@ -2,7 +2,7 @@
 
 Agent de candidature : il repère les offres, adapte CV et lettre à partir d'un profil maître vérifié, prépare l'envoi, et ne soumet rien sans la validation de l'utilisateur.
 
-Le cahier des charges et le plan d'implémentation sont dans le document « Cahier des charges – Agent IA de candidature (SaaS) ». Ce dépôt couvre le **sprint S0 (fondations)**, le **sprint S1 (profil maître)**, le **sprint S2 (veille et score)**, le **sprint S3 (documents)** et le **sprint S4 (envoi et suivi)**.
+Le cahier des charges et le plan d'implémentation sont dans le document « Cahier des charges – Agent IA de candidature (SaaS) ». Ce dépôt couvre le **sprint S0 (fondations)**, le **sprint S1 (profil maître)**, le **sprint S2 (veille et score)**, le **sprint S3 (documents)**, le **sprint S4 (envoi et suivi)** et le **sprint S5 (agent de formulaires)**.
 
 ## Contenu
 
@@ -49,6 +49,15 @@ Le cahier des charges et le plan d'implémentation sont dans le document « Cahi
 - **En-têtes** : un saut de ligne dans le destinataire, l'objet ou un nom de fichier est refusé (pas d'injection d'en-tête), côté base et côté worker.
 - **Suivi** : liste des candidatures par statut, dates d'envoi, « à relancer » après 10 jours, bloc « À faire » du tableau de bord (documents à relire, brouillon à envoyer, dates limites sous 3 jours, échecs). Chaque changement de statut est inscrit au journal (identifiants et statuts seulement). Les notifications sont dans l'application ; l'envoi par e-mail viendra avec le fournisseur d'e-mail.
 - **Configuration Google** : créer un client OAuth (type « Application Web ») dans Google Cloud, activer l'API Gmail, déclarer l'adresse de retour `<URL de l'app>/auth/google/callback`, puis renseigner `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (web et worker) et `TOKEN_ENCRYPTION_KEY` (`openssl rand -base64 32`, identique sur le web et le worker). Tant que l'application Google est en mode test, seuls les comptes de test déclarés peuvent se connecter ; la portée `gmail.compose` est « sensible » et demandera une vérification Google avant l'ouverture au public.
+
+## Agent de formulaires (S5)
+
+- **Niveau 3 seulement** : sur une candidature validée, l'utilisateur donne l'adresse de la page de candidature. Le worker l'ouvre dans un navigateur neuf, détecte les champs, remplit ce qui vient du profil, joint le CV et la lettre PDF, puis s'arrête et enregistre une capture. **L'agent ne clique sur aucun bouton** : l'utilisateur relit et envoie lui-même.
+- **Le modèle propose, le code décide** : le modèle ne voit pas les coordonnées (il désigne des jetons `{{email}}`, `{{prenom}}`… que le code remplace). Une valeur n'est écrite que si elle est recopiée du profil ou d'une réponse validée avec sa source. Les champs sensibles (casier, santé, famille, nationalité, prétentions salariales, disponibilité, déclarations sur l'honneur, pièces d'identité, références), les cases à cocher et les mots de passe sont toujours rendus à l'utilisateur, même si le modèle en propose une valeur. Un fichier n'est joint qu'au champ dont l'intitulé correspond.
+- **Garde-fous du navigateur** : aucune requête autre que GET/HEAD/OPTIONS ne sort (même une page qui enverrait seule son formulaire ne transmet rien) ; chaque requête est revalidée (https, pas d'adresse locale ou privée, DNS compris, LinkedIn exclu) ; contexte neuf à chaque passage, sans cookie ni téléchargement ; page protégée par mot de passe ou CAPTCHA : l'agent rend la main.
+- **Journal** : les comptes seulement (champs remplis, joints, à renseigner), jamais les valeurs.
+- **Configuration** : `BROWSER_EXECUTABLE_PATH` (Chrome ou Chromium du worker). Pour les tests locaux, `FORMS_ALLOW_LOCAL=1` autorise `http://127.0.0.1` (jamais en production).
+- **Limites connues** : une seule page par passage (pas de « Suivant » : cliquer est interdit) ; la session remplie n'est pas transmise à l'utilisateur, qui reporte les valeurs sur la vraie page (la reprise en direct viendra avec un navigateur hébergé) ; les pages de carrières dépendant d'une connexion ne sont pas traitées.
 
 ## Règles d'accès
 

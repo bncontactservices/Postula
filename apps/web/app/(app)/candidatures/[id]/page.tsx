@@ -1,4 +1,4 @@
-import { contactLine, dateRange, daysBetween, defaultEmailDraft, extractEmails, longDate, needsFollowUp, type DocumentContent } from "@postula/core";
+import { contactLine, dateRange, daysBetween, defaultEmailDraft, extractEmails, longDate, needsFollowUp, type DocumentContent, type PlannedField } from "@postula/core";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/supabase/server";
 import { abandonApplication, markApplication, regenerateApplication, validateApplication } from "../actions";
 import { DraftForm } from "../draft-form";
+import { FormRunForm } from "../form-run-form";
 import { AutoRefresh } from "../auto-refresh";
 import { GENERATION_LABELS, STATUS_LABELS } from "../labels";
 
@@ -56,8 +57,23 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
   }
 
   const { data: gmail } = await supabase.from("google_connections").select("email").maybeSingle();
+  const { data: account } = await supabase.from("profiles").select("autonomy_level").maybeSingle();
+  const { data: run } = await supabase
+    .from("form_runs")
+    .select("id, state, url, plan, error, preview_path, created_at")
+    .eq("application_id", id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const formPending = run?.state === "en_attente" || run?.state === "en_cours";
+  const formPlan = (run?.plan ?? null) as { page?: { title?: string }; fields?: PlannedField[]; warnings?: string[] } | null;
+  let previewUrl: string | null = null;
+  if (run?.preview_path) {
+    const { data } = await supabase.storage.from("documents").createSignedUrl(run.preview_path, 300);
+    previewUrl = data?.signedUrl ?? null;
+  }
   const draftPending = app.draft_state === "demande" || app.draft_state === "en_cours";
-  const pending = app.generation_state === "en_attente" || app.generation_state === "en_cours" || draftPending;
+  const pending = app.generation_state === "en_attente" || app.generation_state === "en_cours" || draftPending || formPending;
   const suggestions = extractEmails(job?.raw_text ?? "");
   const defaults = defaultEmailDraft({
     jobTitle: job?.title ?? "",
@@ -187,6 +203,78 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
                   Abandonner
                 </button>
               </form>
+            </section>
+          )}
+
+          {(app.status === "prete" || run) && (
+            <section className="card stack">
+              <h2>Formulaire de l&apos;employeur</h2>
+              {formPending ? (
+                <p className="notice info" role="status">
+                  L&apos;agent ouvre la page et remplit le formulaire…
+                </p>
+              ) : (
+                <>
+                  {run?.state === "echec" && (
+                    <p className="notice error" role="alert">
+                      {run.error ?? "La préparation du formulaire a échoué."}
+                    </p>
+                  )}
+                  {run?.state === "main_a_lutilisateur" && (
+                    <p className="notice warn" role="status">
+                      {run.error ?? "L'agent vous rend la main : la page demande une action de votre part."}
+                    </p>
+                  )}
+                  {run && formPlan?.fields && formPlan.fields.length > 0 && (
+                    <>
+                      {run.state === "pret_pour_apercu" && (
+                        <p className="notice info">
+                          Formulaire préparé : <strong>rien n&apos;a été envoyé</strong>. Ouvrez la page, reportez les valeurs ci-dessous, joignez vos
+                          documents (téléchargeables plus haut), relisez, puis envoyez vous-même.{" "}
+                          <a href={run.url} target="_blank" rel="noopener noreferrer">
+                            Ouvrir le formulaire
+                          </a>
+                        </p>
+                      )}
+                      <ul className="fieldlist">
+                        {formPlan.fields.map((f) => (
+                          <li key={f.champ_id}>
+                            <span className="fieldlist-label">
+                              {f.label || "Champ sans intitulé"}
+                              {f.required ? " *" : ""}
+                            </span>
+                            {f.action === "remplir" ? (
+                              <span>{f.valeur}</span>
+                            ) : f.action === "joindre" ? (
+                              <span>Fichier joint : {f.fichier === "cv" ? "votre CV" : "votre lettre"}</span>
+                            ) : f.action === "demander" ? (
+                              <span className="muted">À renseigner par vous{f.motif ? ` — ${f.motif}` : ""}</span>
+                            ) : (
+                              <span className="muted">Laissé vide</span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                      {(formPlan.warnings ?? []).map((w) => (
+                        <p key={w} className="notice warn">
+                          {w}
+                        </p>
+                      ))}
+                      {previewUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={previewUrl} alt="Aperçu de la page remplie par l'agent" className="preview-shot" />
+                      )}
+                    </>
+                  )}
+                  {(account?.autonomy_level ?? 1) < 3 ? (
+                    <p className="notice warn">
+                      Pour que l&apos;agent remplisse le formulaire, activez le niveau 3 dans les <Link href="/reglages">réglages</Link>.
+                    </p>
+                  ) : app.status === "prete" ? (
+                    <FormRunForm id={app.id} url={run?.url ?? job?.url ?? ""} retry={run?.state === "echec" || run?.state === "main_a_lutilisateur"} />
+                  ) : null}
+                </>
+              )}
             </section>
           )}
 

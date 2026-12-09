@@ -17,6 +17,7 @@ export const APPLICATION_STATUSES = [
 export const DOCUMENT_KINDS = ["cv", "lettre", "piece"] as const;
 export const DOCUMENT_FORMATS = ["docx", "pdf"] as const;
 export const FORM_RUN_STATES = [
+  "en_attente",
   "en_cours",
   "pret_pour_apercu",
   "main_a_lutilisateur",

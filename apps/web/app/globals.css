@@ -471,3 +471,8 @@ details summary {
   display: grid;
   gap: 0.5rem;
 }
+
+.fieldlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
+.fieldlist li { display: grid; grid-template-columns: minmax(10rem, 1fr) 2fr; gap: 0.75rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line, #e5e7eb); }
+.fieldlist-label { font-weight: 600; }
+.preview-shot { max-width: 100%; border: 1px solid var(--line, #e5e7eb); border-radius: 0.5rem; }

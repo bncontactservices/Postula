@@ -93,3 +93,31 @@ export async function markApplication(formData: FormData) {
   await supabase.from("applications").update({ status: to.data }).eq("id", id.data).in("status", [...TRANSITIONS[to.data]]);
   refresh(id.data);
 }
+
+export type FormRunState = { error?: string };
+
+const formRunSchema = z.object({
+  id: z.uuid(),
+  url: z
+    .string()
+    .trim()
+    .max(2000, "Adresse trop longue.")
+    .refine((u) => /^https:\/\/[^/\s@]+(\/.*)?$/i.test(u), "L'adresse doit commencer par https://."),
+});
+
+/** Demande de passage de l'agent de formulaires : il remplit jusqu'à l'aperçu, sans jamais envoyer. */
+export async function requestFormRun(_prev: FormRunState, formData: FormData): Promise<FormRunState> {
+  const parsed = formRunSchema.safeParse({ id: formData.get("id"), url: formData.get("url") });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Formulaire invalide." };
+  const { supabase } = await requireUser();
+  const { error } = await supabase.rpc("request_form_run", { p_application: parsed.data.id, p_url: parsed.data.url });
+  if (error) {
+    if (/autonomie/.test(error.message)) return { error: "Activez le niveau d'autonomie 3 dans les réglages." };
+    if (/non prête/.test(error.message)) return { error: "Validez les documents avant de préparer le formulaire." };
+    if (/déjà en cours/.test(error.message)) return { error: "Un passage est déjà en cours pour cette candidature." };
+    if (/adresse invalide/.test(error.message)) return { error: "Adresse invalide : utilisez une adresse https:// sans identifiants." };
+    return { error: "Demande impossible. Réessayez dans un moment." };
+  }
+  refresh(parsed.data.id);
+  return {};
+}

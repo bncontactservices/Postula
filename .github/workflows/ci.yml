@@ -24,6 +24,9 @@ jobs:
       - run: pnpm typecheck
       # Migrations et règles d'accès, dans Postgres en mémoire (PGlite).
       - run: pnpm test
+        env:
+          # Les tests du navigateur de l'agent de formulaires utilisent le Chrome des exécuteurs.
+          BROWSER_EXECUTABLE_PATH: /usr/bin/google-chrome
       - run: pnpm --filter @postula/web build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
