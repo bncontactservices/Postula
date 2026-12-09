@@ -1,0 +1,10 @@
+TÂCHE : analyser l'offre <offre> par rapport à <profil_maitre> et <preferences_recherche>.
+
+Méthode :
+1. Extrais de l'offre : intitulé, employeur, lieu, type de contrat, date limite, mode de candidature (e-mail, formulaire, plateforme), pièces demandées.
+2. Liste les exigences, classées en "obligatoire" et "souhaitable".
+3. Pour chaque exigence, indique "couverte", "partielle" ou "absente" et cite les source_ref du profil qui la couvrent. Une exigence n'est "couverte" que si un élément précis du profil la montre.
+4. Calcule un score de 0 à 100 : exigences obligatoires pour 70 %, souhaitables pour 20 %, correspondance avec les préférences (pays, contrat, mots-clés exclus) pour 10 %. Si une exigence éliminatoire est absente (diplôme, années d'expérience, nationalité ou résidence), plafonne le score à 40 et explique pourquoi.
+5. Si la date limite est passée ou illisible, mets "statut" à "a_verifier".
+
+Sortie JSON : { "offre": {...}, "exigences": [{"texte", "niveau", "couverture", "source_refs"}], "score": int, "justification": "3 phrases maximum", "lacunes": ["..."], "statut": "ouverte" | "a_verifier", "avertissements": ["..."] }

@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verifier:
+    name: Types, tests de la base et build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      # Migrations et règles d'accès, dans Postgres en mémoire (PGlite).
+      - run: pnpm test
+      - run: pnpm --filter @postula/web build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+  isolation-e2e:
+    name: Isolation de bout en bout (Supabase local)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Démarrer Supabase (migrations appliquées)
+        run: pnpm exec supabase start -x studio,logflare,vector,edge-runtime,realtime,imgproxy,supavisor
+      - name: Exporter les clés locales
+        run: |
+          pnpm exec supabase status -o json 2>/dev/null | node -e '
+            let raw = "";
+            process.stdin.on("data", (c) => (raw += c)).on("end", () => {
+              const s = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+              console.log(`SUPABASE_URL=${s.API_URL}`);
+              console.log(`SUPABASE_ANON_KEY=${s.ANON_KEY}`);
+              console.log(`SUPABASE_SERVICE_ROLE_KEY=${s.SERVICE_ROLE_KEY}`);
+            });
+          ' >> "$GITHUB_ENV"
+      - run: pnpm test:e2e
+      - if: always()
+        run: pnpm exec supabase stop --no-backup

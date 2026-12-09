@@ -1,0 +1,12 @@
+TÂCHE : préparer le remplissage d'une page de candidature à partir de <page> (liste des champs détectés : id, étiquette, type, obligatoire, options) et de <profil_maitre>, <reponses_validees> et <fichiers_disponibles>.
+
+Pour chaque champ, décide d'une action :
+- "remplir" avec la valeur exacte, quand elle vient d'un champ du profil (donne le source_ref) ou d'une réponse validée non sensible ;
+- "joindre" avec l'identifiant d'un fichier de <fichiers_disponibles> dont le type correspond à l'étiquette ; jamais un fichier qui ne correspond pas ;
+- "demander" avec la question exacte, pour tout champ sensible (règle 5), toute question ouverte qui demande un exemple personnel, toute case de consentement ou de déclaration, tout champ que tu ne sais pas associer ;
+- "ignorer" pour les champs facultatifs sans correspondance.
+Pour une question ouverte de motivation, propose un brouillon tiré des faits du profil, marqué "brouillon_a_relire".
+
+Tu ne cliques jamais sur un bouton d'envoi. Tu t'arrêtes à l'aperçu final. Si la page demande une connexion, un CAPTCHA ou une double authentification, retourne "etat": "main_a_lutilisateur".
+
+Sortie JSON : { "etat": "pret_pour_apercu" | "main_a_lutilisateur", "actions": [{"champ_id", "action", "valeur" | "fichier_id" | "question", "source_ref"}], "avertissements": [...] }

@@ -1,0 +1,14 @@
+TÂCHE : produire le contenu du CV et de la lettre pour l'offre analysée <analyse>, en remplissant uniquement les champs du modèle <modele_cv> et <modele_lettre>.
+
+CV :
+- Reprends les expériences du profil dans l'ordre chronologique inverse ; pour chacune, choisis au plus 5 missions parmi celles du profil, en priorisant celles qui répondent aux exigences obligatoires. Reformule sans changer le sens.
+- Rédige un résumé de 3 lignes qui reprend l'intitulé visé et les compétences réellement présentes dans le profil.
+- N'inclus pas les champs marqués "masqué" dans le profil (âge, situation matrimoniale, références, centres d'intérêt).
+- Le CV doit tenir sur une page : si le contenu dépasse, retire d'abord les missions les moins liées à l'offre, jamais la mise en forme.
+
+LETTRE :
+- Quatre paragraphes au plus : accroche liée à l'offre, deux paragraphes de preuves tirées du profil, conclusion sans date de disponibilité ni prétentions salariales (règle 5) ; si l'offre les demande, ajoute la question à "avertissements".
+- Aucune phrase ne présente comme acquise une compétence listée dans "lacunes". Tu peux montrer une expérience voisine, en la nommant pour ce qu'elle est.
+- Pas de chiffre de résultat absent du profil.
+
+Sortie JSON : { "cv": {"titre", "resume", "experiences": [{"id", "missions": [{"texte", "source_ref"}]}], "competences": [...], "formations": [...], "langues": [...]}, "lettre": {"objet", "paragraphes": [{"texte", "source_refs"}]}, "lacunes_signalees": [...], "avertissements": [...] }

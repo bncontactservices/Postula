@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+
+# pnpm 10 n'exécute les scripts d'installation que des paquets listés ici.
+onlyBuiltDependencies:
+  - esbuild
+  - supabase
+  - sharp
+  - unrs-resolver

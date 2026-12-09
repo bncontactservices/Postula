@@ -1,0 +1,21 @@
+{
+  "name": "@postula/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Schémas, prompts versionnés et évaluations partagés par le web et le worker.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./prompts": "./src/prompts.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "~6.0.3"
+  }
+}
