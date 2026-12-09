@@ -5,6 +5,7 @@ import { scoreJobs } from "./scoring";
 import { generateDocuments } from "./documents";
 import { createDrafts } from "./drafts";
 import { runFormAgents } from "./formulaires";
+import { processPayments } from "./payments";
 
 // Worker de veille : relit les sources arrivées à échéance, puis note les
 // nouvelles offres. `--once` fait un seul passage (utile en test et en cron).
@@ -37,13 +38,27 @@ async function tick() {
   }
 }
 
+// Les paiements tournent plus souvent que la veille : l'utilisateur attend son lien et sa confirmation.
+const PAYMENT_TICK_SECONDS = Number(process.env.PAYMENT_TICK_SECONDS ?? 20);
+async function paymentTick() {
+  try {
+    const r = await processPayments();
+    if (r.links || r.settled || r.suspended) log(`paiements : ${r.links} lien(s), ${r.settled} confirmé(s), ${r.suspended} suspendu(s)`);
+  } catch (e) {
+    log(`paiements en échec : ${e instanceof Error ? e.message : e}`);
+  }
+}
+
 await tick();
+await paymentTick();
 if (once) process.exit(0);
 
 let stopping = false;
+const paymentTimer = setInterval(() => void paymentTick(), PAYMENT_TICK_SECONDS * 1000);
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     stopping = true;
+    clearInterval(paymentTimer);
     log("arrêt demandé");
   });
 }

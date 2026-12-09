@@ -57,6 +57,15 @@ export default async function TableauDeBord() {
 
   const level = autonomyLevel.safeParse(profile.data?.autonomy_level);
   const sub = subscriptionRow.safeParse(subscription.data);
+  if (sub.success && sub.data.plan !== "essai") {
+    const end = sub.data.current_period_end ? new Date(sub.data.current_period_end) : null;
+    const left = end ? Math.ceil((end.getTime() - now.getTime()) / 86_400_000) : null;
+    if (sub.data.status === "suspendue" || (left !== null && left < -3)) {
+      todo.push({ key: "abo", href: "/abonnement", text: "Abonnement suspendu faute de paiement : réglez pour reprendre la préparation des candidatures", warn: true });
+    } else if (sub.data.status === "active" && left !== null && left <= 7) {
+      todo.push({ key: "abo", href: "/abonnement", text: left >= 0 ? `Abonnement à renouveler dans ${left} jour(s)` : "Abonnement échu : réglez dans les 3 jours pour ne pas être suspendu", warn: left < 0 });
+    }
+  }
 
   return (
     <>

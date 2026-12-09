@@ -2,6 +2,7 @@
 
 import { JOB_MATCH_STATUSES, SourceUrlError, assertSourceUrl } from "@postula/core";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/supabase/server";
 
@@ -58,16 +59,17 @@ export async function setMatchStatus(formData: FormData) {
   const status = z.enum(JOB_MATCH_STATUSES).safeParse(formData.get("status"));
   if (!id.success || !status.success) return;
   const { supabase, userId } = await requireUser();
-  const { data: match } = await supabase
-    .from("job_matches")
-    .update({ status: status.data })
-    .eq("id", id.data)
-    .select("job_id")
-    .maybeSingle();
+  const { data: current } = await supabase.from("job_matches").select("job_id").eq("id", id.data).maybeSingle();
   // Retenir une offre crée la candidature (une par offre) ; le worker prépare les documents.
-  if (status.data === "retenue" && match) {
-    await supabase.from("applications").insert({ user_id: userId, job_id: match.job_id });
+  // Le quota de l'offre est vérifié par la base : sans place, l'offre n'est pas marquée retenue.
+  if (status.data === "retenue" && current) {
+    const { error } = await supabase.from("applications").insert({ user_id: userId, job_id: current.job_id });
+    if (error && error.code !== "23505") {
+      if (/quota atteint/.test(error.message)) redirect("/abonnement?quota=1");
+      return;
+    }
   }
+  await supabase.from("job_matches").update({ status: status.data }).eq("id", id.data);
   revalidatePath("/offres");
   revalidatePath("/candidatures");
 }

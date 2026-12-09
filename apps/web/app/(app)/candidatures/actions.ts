@@ -71,6 +71,7 @@ export async function requestDraft(_prev: DraftState, formData: FormData): Promi
   });
   if (error) {
     if (/Gmail non connecté/.test(error.message)) return { error: "Connectez d'abord Gmail dans les réglages." };
+    if (/non incluse/.test(error.message)) return { error: "Les brouillons Gmail font partie des offres payantes : voir Abonnement." };
     if (/non prête/.test(error.message)) return { error: "Validez les documents avant de créer le brouillon." };
     return { error: "Demande impossible. Vérifiez les champs et réessayez." };
   }
@@ -113,6 +114,7 @@ export async function requestFormRun(_prev: FormRunState, formData: FormData): P
   const { error } = await supabase.rpc("request_form_run", { p_application: parsed.data.id, p_url: parsed.data.url });
   if (error) {
     if (/autonomie/.test(error.message)) return { error: "Activez le niveau d'autonomie 3 dans les réglages." };
+    if (/non incluse/.test(error.message)) return { error: "Le remplissage de formulaires fait partie de l'offre Complet : voir Abonnement." };
     if (/non prête/.test(error.message)) return { error: "Validez les documents avant de préparer le formulaire." };
     if (/déjà en cours/.test(error.message)) return { error: "Un passage est déjà en cours pour cette candidature." };
     if (/adresse invalide/.test(error.message)) return { error: "Adresse invalide : utilisez une adresse https:// sans identifiants." };

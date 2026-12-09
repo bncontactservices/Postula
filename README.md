@@ -2,7 +2,7 @@
 
 Agent de candidature : il repère les offres, adapte CV et lettre à partir d'un profil maître vérifié, prépare l'envoi, et ne soumet rien sans la validation de l'utilisateur.
 
-Le cahier des charges et le plan d'implémentation sont dans le document « Cahier des charges – Agent IA de candidature (SaaS) ». Ce dépôt couvre le **sprint S0 (fondations)**, le **sprint S1 (profil maître)**, le **sprint S2 (veille et score)**, le **sprint S3 (documents)**, le **sprint S4 (envoi et suivi)** et le **sprint S5 (agent de formulaires)**.
+Le cahier des charges et le plan d'implémentation sont dans le document « Cahier des charges – Agent IA de candidature (SaaS) ». Ce dépôt couvre le **sprint S0 (fondations)**, le **sprint S1 (profil maître)**, le **sprint S2 (veille et score)**, le **sprint S3 (documents)**, le **sprint S4 (envoi et suivi)** et le **sprint S5 (agent de formulaires)** et le **sprint S6 (abonnements)**.
 
 ## Contenu
 
@@ -58,6 +58,17 @@ Le cahier des charges et le plan d'implémentation sont dans le document « Cahi
 - **Journal** : les comptes seulement (champs remplis, joints, à renseigner), jamais les valeurs.
 - **Configuration** : `BROWSER_EXECUTABLE_PATH` (Chrome ou Chromium du worker). Pour les tests locaux, `FORMS_ALLOW_LOCAL=1` autorise `http://127.0.0.1` (jamais en production).
 - **Limites connues** : une seule page par passage (pas de « Suivant » : cliquer est interdit) ; la session remplie n'est pas transmise à l'utilisateur, qui reporte les valeurs sur la vraie page (la reprise en direct viendra avec un navigateur hébergé) ; les pages de carrières dépendant d'une connexion ne sont pas traitées.
+
+## Abonnements et paiement (S6)
+
+- **Offres** (table `plan_prices`, hypothèses de départ du cahier des charges, modifiables sans toucher au code) : Essai (3 candidatures préparées au total, ni brouillon Gmail ni formulaire), Standard 6 500 FCFA/mois (15 candidatures, brouillons Gmail), Complet 15 000 FCFA/mois (40 candidatures, formulaires), candidature à l'unité 2 000 FCFA (une candidature de bout en bout, brouillon et formulaire inclus).
+- **Quotas et droits appliqués par la base**, pas par l'interface : un déclencheur refuse la candidature en trop (« quota atteint ») ; les RPC de brouillon et de formulaire exigent l'offre qui les inclut. Le quota se compte depuis le début de la période payée.
+- **Paiement par lien, sans prélèvement automatique** (Wave et Orange Money n'en offrent pas) : l'utilisateur choisit une offre, le **prix est lu en base** (le client ne choisit jamais le montant), le worker crée le lien chez l'agrégateur, l'utilisateur paie, puis le worker **vérifie lui-même la commande auprès de l'agrégateur** et contrôle le montant avant d'activer. Ni la page de retour ni la notification n'activent quoi que ce soit : la notification (`/api/paiement/notification`) demande seulement une vérification, et une relecture périodique rattrape les notifications perdues. Un faux appel, un montant inférieur ou une notification rejouée n'accordent rien (testé).
+- **Impayés** : trois jours de grâce après l'échéance, puis suspension (les données sont conservées, plus de nouvelle candidature). Payer de nouveau réactive. Le désabonnement garde l'accès jusqu'à l'échéance, sans renouvellement. Une commande non payée expire après 24 h ; une seule commande active à la fois.
+- **Rappels** : dans l'application (bloc « À faire » : échéance sous 7 jours, abonnement suspendu). Les relances par WhatsApp, SMS ou e-mail du cahier des charges ne sont pas branchées : elles demandent un fournisseur de messages.
+- **Pièces comptables** : une commande survit à la suppression du compte, détachée de lui (`user_id` vidé), comme le prévoit le cahier des charges.
+- **Configuration** : `PAYMENT_PROVIDER=cinetpay`, `CINETPAY_API_KEY`, `CINETPAY_SITE_ID` et `APP_URL` (origine publique de l'application) sur le worker ; l'adresse de notification à ouvrir au public est `<APP_URL>/api/paiement/notification`. L'application web n'a aucune clé de paiement.
+- **À confirmer avant la mise en production** : l'adaptateur CinetPay (`apps/worker/src/payments/cinetpay.ts`) a été écrit d'après la documentation publique, sans compte marchand : noms de champs, codes de réponse (`201`, `00`, `ACCEPTED`), format de l'identifiant de transaction et frais sont à valider en bac à sable avec de vrais paiements Wave et Orange Money de test. Il est testé contre un faux agrégateur local. Un autre agrégateur (PayDunya) se branche en implémentant `PaymentProvider`.
 
 ## Règles d'accès
 

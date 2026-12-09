@@ -98,6 +98,11 @@ beforeAll(async () => {
       [alice, ids.application],
     ),
   );
+
+  // 5. Alice a un abonnement Complet en cours : les tests S4 et S5 portent sur ses fonctions.
+  await as(db, "service_role", null, (tx) =>
+    tx.query("update subscriptions set plan = 'complet', current_period_end = now() + interval '20 days' where user_id = $1", [alice]),
+  );
 });
 
 describe("création du compte", () => {
@@ -457,6 +462,168 @@ describe("agent de formulaires (S5)", () => {
   });
 });
 
+describe("abonnements et paiement (S6)", () => {
+  let dora: string;
+  let source: string;
+  const jobs: string[] = [];
+
+  const sql = (role: "authenticated" | "service_role" | "anon", user: string | null, query: string, params: unknown[] = []) =>
+    as(db, role, user, (tx) => tx.query(query, params));
+  const sub = async (user: string) =>
+    (await sql("authenticated", user, "select * from my_subscription()")).rows[0] as {
+      plan: string; status: string; used: number; quota: number; credits: number; drafts: boolean; forms: boolean;
+    };
+  const prepare = (user: string, job: string) =>
+    sql("authenticated", user, "insert into applications (user_id, job_id) values ($1, $2)", [user, job]);
+  const setSub = (set: string) => sql("service_role", null, `update subscriptions set ${set} where user_id = $1`, [dora]);
+  const order = async (plan: string) =>
+    ((await sql("authenticated", dora, "select request_payment($1) as id", [plan])).rows[0] as { id: string }).id;
+  const state = async (id: string) =>
+    ((await sql("service_role", null, "select state from payment_orders where id = $1", [id])).rows[0] as { state: string }).state;
+
+  beforeAll(async () => {
+    dora = await createUser(db, "dora@example.test");
+    source = ((await sql("authenticated", dora, "insert into job_sources (user_id, type, url) values ($1, 'rss', 'https://exemple.org/c') returning id", [dora])).rows[0] as { id: string }).id;
+    for (let i = 0; i < 6; i++) {
+      jobs.push(
+        ((await sql("service_role", null, "insert into jobs (user_id, source_id, url, title) values ($1, $2, $3, 'Offre') returning id", [dora, source, `https://exemple.org/c/${i}`])).rows[0] as { id: string }).id,
+      );
+    }
+  });
+
+  it("l'essai inclut 3 candidatures, sans brouillon ni formulaire", async () => {
+    expect(await sub(dora)).toMatchObject({ plan: "essai", used: 0, quota: 3, drafts: false, forms: false });
+    for (let i = 0; i < 3; i++) await prepare(dora, jobs[i]!);
+    await expect(prepare(dora, jobs[3]!)).rejects.toThrow(/quota atteint/);
+    expect(await sub(dora)).toMatchObject({ used: 3 });
+  });
+
+  it("refuse brouillon et formulaire hors offre, même avec des documents validés", async () => {
+    await sql("service_role", null, "update applications set status = 'prete', generation_state = 'terminee' where user_id = $1", [dora]);
+    await sql("service_role", null, "insert into google_connections (user_id, email, refresh_token_enc, scope) values ($1, 'c@exemple.test', 'x', 'gmail.compose')", [dora]);
+    await sql("authenticated", dora, "update profiles set autonomy_level = 3 where user_id = $1", [dora]);
+    const app = ((await sql("service_role", null, "select id from applications where user_id = $1 limit 1", [dora])).rows[0] as { id: string }).id;
+    await expect(sql("authenticated", dora, "select request_gmail_draft($1, 'rh@employeur.test', 'Objet', 'Message')", [app])).rejects.toThrow(/non incluse/);
+    await expect(sql("authenticated", dora, "select request_form_run($1, 'https://emploi.employeur.test/x')", [app])).rejects.toThrow(/non incluse/);
+  });
+
+  it("les prix viennent de la base : le client ne choisit pas le montant", async () => {
+    const id = await order("standard");
+    const row = (await sql("authenticated", dora, "select amount_xof, state, currency from payment_orders where id = $1", [id])).rows[0];
+    expect(row).toEqual({ amount_xof: 6500, state: "a_creer", currency: "XOF" });
+    await expect(sql("authenticated", dora, "update payment_orders set amount_xof = 5 where id = $1", [id])).rejects.toThrow(/permission denied/);
+    await expect(sql("authenticated", dora, "insert into payment_orders (user_id, plan, amount_xof) values ($1, 'standard', 5)", [dora])).rejects.toThrow(/permission denied/);
+    await expect(sql("authenticated", dora, "update plan_prices set amount_xof = 5")).rejects.toThrow(/permission denied/);
+    await expect(order("gratuit")).rejects.toThrow(/offre inconnue/);
+  });
+
+  it("une seule commande active à la fois ; on peut l'abandonner", async () => {
+    await expect(order("complet")).rejects.toThrow(/déjà en cours/);
+    const pending = ((await sql("service_role", null, "select id from payment_orders where user_id = $1 and state = 'a_creer'", [dora])).rows[0] as { id: string }).id;
+    await sql("authenticated", dora, "select abandon_payment($1)", [pending]);
+    expect(await state(pending)).toBe("expiree");
+    // Un autre utilisateur ne peut pas abandonner la commande d'autrui.
+    const mine = await order("standard");
+    await sql("authenticated", bob, "select abandon_payment($1)", [mine]);
+    expect(await state(mine)).toBe("a_creer");
+    await sql("authenticated", dora, "select abandon_payment($1)", [mine]);
+  });
+
+  it("personne d'autre ne voit les commandes, et le client ne peut pas confirmer un paiement", async () => {
+    expect(await count(bob, "payment_orders")).toBe(0);
+    const id = await order("standard");
+    for (const role of ["authenticated", "anon"] as const) {
+      await expect(sql(role, role === "anon" ? null : dora, "select settle_order($1, 'cinetpay', 'x')", [id])).rejects.toThrow(/permission denied/);
+    }
+    await expect(sql("authenticated", dora, "select suspend_overdue()")).rejects.toThrow(/permission denied/);
+    await expect(sql("authenticated", dora, "select effective_plan($1)", [dora])).rejects.toThrow(/permission denied/);
+    await sql("authenticated", dora, "select abandon_payment($1)", [id]);
+  });
+
+  it("la notification ne confirme rien : elle demande seulement une vérification", async () => {
+    const id = await order("standard");
+    await sql("service_role", null, "update payment_orders set state = 'en_attente', provider_ref = 'p1' where id = $1", [id]);
+    await sql("anon", null, "select payment_notified($1)", [id]);
+    const row = (await sql("service_role", null, "select state, verify_requested_at is not null as asked from payment_orders where id = $1", [id])).rows[0];
+    expect(row).toEqual({ state: "en_attente", asked: true });
+    expect((await sub(dora)).plan).toBe("essai");
+  });
+
+  it("un paiement vérifié active l'offre, une seule fois", async () => {
+    const id = (await sql("service_role", null, "select id from payment_orders where user_id = $1 and state = 'en_attente'", [dora])).rows[0] as { id: string };
+    const settle = async () => ((await sql("service_role", null, "select settle_order($1, 'cinetpay', 'p1') as ok", [id.id])).rows[0] as { ok: boolean }).ok;
+    expect(await settle()).toBe(true);
+    expect(await settle()).toBe(false); // notification rejouée
+    expect(await sub(dora)).toMatchObject({ plan: "standard", status: "active", quota: 15, drafts: true, forms: false, used: 0 });
+    const end = (await sql("service_role", null, "select (current_period_end between now() + interval '29 days' and now() + interval '31 days') as ok from subscriptions where user_id = $1", [dora])).rows[0] as { ok: boolean };
+    expect(end.ok).toBe(true);
+    const log = await sql("service_role", null, "select payload from audit_log where user_id = $1 and event = 'paiement_confirme'", [dora]);
+    expect(log.rows).toHaveLength(1);
+    expect(JSON.stringify(log.rows[0])).not.toMatch(/dora|@/);
+  });
+
+  it("le quota se compte depuis le début de la période payée ; le dépassement est refusé", async () => {
+    await prepare(dora, jobs[3]!);
+    await prepare(dora, jobs[4]!);
+    await prepare(dora, jobs[5]!);
+    expect((await sub(dora)).used).toBe(3); // l'essai précédent ne compte plus
+    await sql("service_role", null, "update plan_prices set quota = 3 where plan = 'standard'");
+    const extra = ((await sql("service_role", null, "insert into jobs (user_id, source_id, url, title) values ($1, $2, 'https://exemple.org/c/extra', 'Offre') returning id", [dora, source])).rows[0] as { id: string }).id;
+    await expect(prepare(dora, extra)).rejects.toThrow(/quota atteint/);
+    await sql("service_role", null, "update plan_prices set quota = 15 where plan = 'standard'");
+    await sql("service_role", null, "delete from jobs where id = $1", [extra]);
+  });
+
+  it("un renouvellement avant l'échéance prolonge la période restante", async () => {
+    await setSub("current_period_end = now() + interval '10 days'");
+    const id = await order("standard");
+    await sql("service_role", null, "select settle_order($1, 'cinetpay', 'p2')", [id]);
+    const row = (await sql("service_role", null, "select (current_period_end between now() + interval '39 days' and now() + interval '41 days') as ok from subscriptions where user_id = $1", [dora])).rows[0] as { ok: boolean };
+    expect(row.ok).toBe(true);
+  });
+
+  it("l'impayé suspend : 3 jours de grâce, puis plus de nouvelle candidature", async () => {
+    await setSub("current_period_end = now() - interval '2 days'");
+    expect((await sub(dora)).plan).toBe("standard"); // grâce
+    await setSub("current_period_end = now() - interval '4 days'");
+    expect(await sub(dora)).toMatchObject({ plan: "suspendue", drafts: false });
+    const swept = (await sql("service_role", null, "select suspend_overdue() as n")).rows[0] as { n: number };
+    expect(swept.n).toBe(1);
+    expect((await sub(dora)).status).toBe("suspendue");
+    const [extra] = jobs.slice(0, 1);
+    await sql("service_role", null, "delete from applications where user_id = $1 and job_id = $2", [dora, extra]);
+    await expect(prepare(dora, extra!)).rejects.toThrow(/quota atteint/);
+  });
+
+  it("payer de nouveau réactive ; la candidature à l'unité donne un crédit complet", async () => {
+    const renew = await order("standard");
+    await sql("service_role", null, "select settle_order($1, 'cinetpay', 'p3')", [renew]);
+    expect(await sub(dora)).toMatchObject({ plan: "standard", status: "active" });
+
+    await setSub("status = 'suspendue', current_period_end = now() - interval '10 days'");
+    const unit = await order("unite");
+    await sql("service_role", null, "select settle_order($1, 'cinetpay', 'p4')", [unit]);
+    expect(await sub(dora)).toMatchObject({ plan: "suspendue", credits: 1 });
+    await prepare(dora, jobs[0]!);
+    expect(await sub(dora)).toMatchObject({ credits: 0 });
+    const app = (await sql("service_role", null, "select credit_used from applications where user_id = $1 and job_id = $2", [dora, jobs[0]])).rows[0];
+    expect(app).toEqual({ credit_used: true });
+    // Les fonctions d'une candidature payée à l'unité restent disponibles.
+    await sql("service_role", null, "update applications set status = 'prete', generation_state = 'terminee' where user_id = $1 and job_id = $2", [dora, jobs[0]]);
+    const id = ((await sql("service_role", null, "select id from applications where user_id = $1 and job_id = $2", [dora, jobs[0]])).rows[0] as { id: string }).id;
+    await sql("authenticated", dora, "select request_gmail_draft($1, 'rh@employeur.test', 'Objet', 'Message')", [id]);
+  });
+
+  it("le désabonnement garde l'accès jusqu'à l'échéance, sans renouvellement", async () => {
+    await setSub("status = 'active', plan = 'complet', current_period_end = now() + interval '12 days'");
+    await sql("authenticated", dora, "select cancel_subscription()");
+    expect(await sub(dora)).toMatchObject({ plan: "complet", status: "annulee", forms: true });
+    await setSub("current_period_end = now() - interval '1 day'");
+    expect((await sub(dora)).plan).toBe("suspendue");
+    await sql("authenticated", dora, "select cancel_subscription()"); // sans effet, sans erreur
+  });
+});
+
 describe("stockage", () => {
   it("chacun ne lit et n'écrit que dans son dossier", async () => {
     await as(db, "authenticated", alice, (tx) =>
@@ -504,7 +671,11 @@ describe("journal immuable et suppression de compte", () => {
     await as(db, "authenticated", carol, (tx) =>
       tx.query("insert into answers (user_id, question_key, value) values ($1, 'k', 'v')", [carol]),
     );
+    const orderId = (await as(db, "authenticated", carol, (tx) => tx.query<{ id: string }>("select request_payment('standard') as id"))).rows[0]!.id;
     await db.query("delete from auth.users where id = $1", [carol]);
+    // La pièce comptable reste, détachée du compte supprimé.
+    const kept = await db.query("select user_id, amount_xof from payment_orders where id = $1", [orderId]);
+    expect(kept.rows).toEqual([{ user_id: null, amount_xof: 6500 }]);
 
     const left = await db.query<{ table_name: string; n: number }>(
       USER_TABLES.filter((t) => t !== "audit_log")
@@ -518,6 +689,6 @@ describe("journal immuable et suppression de compte", () => {
       "select event from audit_log where user_id = $1 order by id",
       [carol],
     );
-    expect(log.rows.map((r) => r.event)).toEqual(["compte_cree", "compte_supprime"]);
+    expect(log.rows.map((r) => r.event)).toEqual(["compte_cree", "paiement_demande", "compte_supprime"]);
   });
 });
