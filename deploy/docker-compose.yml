@@ -1,0 +1,23 @@
+# Worker sur un serveur dédié (Linux). Depuis la racine du dépôt :
+#   cp .env.example deploy/worker.env     # puis remplir (voir docs/deploiement.md)
+#   docker compose -f deploy/docker-compose.yml up -d --build
+services:
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/worker.Dockerfile
+    env_file: worker.env
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      # Agent de formulaires : le bac à sable de Chromium a besoin de la création d'espaces de noms,
+      # que le profil par défaut de Docker interdit (testé : « Chromium sandboxing failed »).
+      # Décommenter seulement si BROWSER_EXECUTABLE_PATH est défini (voir docs/deploiement.md).
+      # - seccomp=unconfined
+    mem_limit: 1g
+    pids_limit: 512

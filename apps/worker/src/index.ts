@@ -5,6 +5,7 @@ import { scoreJobs } from "./scoring";
 import { generateDocuments } from "./documents";
 import { createDrafts } from "./drafts";
 import { runFormAgents } from "./formulaires";
+import { writeFileSync } from "node:fs";
 import { processPayments } from "./payments";
 import { processAccountDeletions, purgeOldPreviews } from "./accounts";
 
@@ -12,7 +13,22 @@ import { processAccountDeletions, purgeOldPreviews } from "./accounts";
 // nouvelles offres. `--once` fait un seul passage (utile en test et en cron).
 // Il génère aussi les documents (CV, lettre) des candidatures en attente.
 
+// Production : les réglages réservés aux tests ne doivent jamais être actifs (navigateur sur adresses locales).
+if (process.env.NODE_ENV === "production" && process.env.FORMS_ALLOW_LOCAL === "1") {
+  console.error("FORMS_ALLOW_LOCAL=1 est interdit en production.");
+  process.exit(1);
+}
+
 const once = process.argv.includes("--once");
+// Signe de vie lu par la sonde de santé du conteneur (voir Dockerfile).
+const HEARTBEAT_FILE = process.env.HEARTBEAT_FILE ?? "/tmp/worker-heartbeat";
+const beat = () => {
+  try {
+    writeFileSync(HEARTBEAT_FILE, String(Date.now()));
+  } catch {
+    // Pas de dossier inscriptible : la sonde sera simplement absente.
+  }
+};
 const TICK_SECONDS = Number(process.env.WORKER_TICK_SECONDS ?? 300);
 
 for (const name of Object.keys(PROMPTS) as PromptName[]) {
@@ -39,12 +55,6 @@ async function tick() {
   }
 }
 
-// Production : les réglages réservés aux tests ne doivent jamais être actifs (navigateur sur adresses locales).
-if (process.env.NODE_ENV === "production" && process.env.FORMS_ALLOW_LOCAL === "1") {
-  console.error("FORMS_ALLOW_LOCAL=1 est interdit en production.");
-  process.exit(1);
-}
-
 // Les paiements et suppressions de compte tournent plus souvent que la veille : l'utilisateur attend son lien et sa confirmation.
 const PAYMENT_TICK_SECONDS = Number(process.env.PAYMENT_TICK_SECONDS ?? 20);
 async function paymentTick() {
@@ -60,6 +70,7 @@ async function paymentTick() {
   } catch (e) {
     log(`conformité en échec : ${e instanceof Error ? e.message : e}`);
   }
+  beat();
 }
 
 await tick();

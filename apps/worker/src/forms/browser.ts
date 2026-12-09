@@ -79,7 +79,15 @@ export class FormBrowser {
   static async open(): Promise<FormBrowser> {
     const executablePath = browserExecutable();
     if (!executablePath) throw new Error("Aucun navigateur : définissez BROWSER_EXECUTABLE_PATH.");
-    const browser = await chromium.launch({ executablePath, headless: true });
+    // Le navigateur ne reçoit aucun secret du worker (clés, jetons) dans son environnement.
+    // Son bac à sable reste actif ; BROWSER_NO_SANDBOX=1 ne le coupe que si l'hébergement
+    // l'impose (conteneur sans espaces de noms utilisateur) : voir docs/deploiement.md.
+    const browser = await chromium.launch({
+      executablePath,
+      headless: true,
+      chromiumSandbox: process.env.BROWSER_NO_SANDBOX !== "1",
+      env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "/tmp", LANG: "C.UTF-8" },
+    });
     try {
       const context = await browser.newContext({
         acceptDownloads: false,

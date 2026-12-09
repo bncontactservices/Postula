@@ -115,9 +115,12 @@ Le critère de sortie de S0 (« un utilisateur crée un compte et ne voit que se
 
 ## Déploiement
 
-- **Web** : projet Vercel relié au dépôt GitHub, dossier racine `apps/web`, variables `NEXT_PUBLIC_SUPABASE_URL` et `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Chaque push sur `main` déploie.
-- **Base** : projet Supabase hébergé, migrations appliquées avec `pnpm exec supabase db push`. Choisir la région d'hébergement en tenant compte de la loi 2008-12 sur les transferts hors du Sénégal (section 9 du cahier des charges).
-- **Worker** : serveur dédié (processus long, `pnpm --filter @postula/worker start`), avec `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` et `ANTHROPIC_API_KEY`. La clé de service ne va jamais dans l'application web.
+Guide pas à pas : [docs/deploiement.md](docs/deploiement.md) (décisions à prendre, Supabase, Vercel, worker, paiement, liste de contrôle avant d'inviter).
+
+- **Web** : Vercel, dossier racine `apps/web`, deux variables publiques Supabase. Jamais de clé de service.
+- **Base** : projet Supabase hébergé, `pnpm exec supabase db push`. Région à choisir au regard de la loi 2008-12 (section 9 du cahier des charges).
+- **Worker** : conteneur (`deploy/worker.Dockerfile`, `deploy/docker-compose.yml`) sur un serveur dédié ; sans privilèges, sonde de santé, agent de formulaires désactivé tant que `BROWSER_EXECUTABLE_PATH` est vide.
+- **Contrôle avant mise en ligne** : `node scripts/check-env.mjs <web|worker> <fichier.env>` refuse adresses locales, clé de service dans le web, variables de test et configurations incomplètes.
 
 ## Compte de démonstration local
 

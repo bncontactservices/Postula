@@ -1,0 +1,7 @@
+<!-- Modèle d'e-mail « Confirm signup » à coller dans Supabase (Authentication → Email Templates).
+     L'application confirme le compte à l'adresse /auth/confirm avec le jeton : le lien par défaut
+     de Supabase ne convient pas. -->
+<h2>Confirmez votre adresse</h2>
+<p>Bienvenue sur Postula. Pour activer votre compte :</p>
+<p><a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email">Confirmer mon adresse</a></p>
+<p>Si vous n'êtes pas à l'origine de cette inscription, ignorez ce message.</p>

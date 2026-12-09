@@ -31,6 +31,21 @@ jobs:
         env:
           NEXT_TELEMETRY_DISABLED: "1"
 
+  image-worker:
+    name: Image Docker du worker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deploy/worker.Dockerfile -t postula-worker:ci .
+      - name: Le worker refuse une configuration de test en production
+        run: |
+          if docker run --rm -e NODE_ENV=production -e FORMS_ALLOW_LOCAL=1 \
+               -e SUPABASE_URL=https://example.invalid -e SUPABASE_SERVICE_ROLE_KEY=x \
+               postula-worker:ci > out.txt 2>&1; then
+            echo "Le worker aurait dû refuser de démarrer"; cat out.txt; exit 1
+          fi
+          grep -q "interdit en production" out.txt
+
   isolation-e2e:
     name: Isolation de bout en bout (Supabase local)
     runs-on: ubuntu-latest

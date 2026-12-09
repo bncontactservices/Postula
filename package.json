@@ -13,6 +13,7 @@
     "typecheck": "pnpm -r typecheck && tsc -p tsconfig.tests.json",
     "test": "vitest run",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "check:env": "node scripts/check-env.mjs",
     "db:start": "supabase start",
     "db:reset": "supabase db reset",
     "db:stop": "supabase stop"

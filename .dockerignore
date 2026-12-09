@@ -1,0 +1,12 @@
+**/node_modules
+**/.next
+**/dist
+.git
+.env
+.env.*
+!.env.example
+.claude
+supabase/.temp
+supabase/.branches
+docs
+tests
