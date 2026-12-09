@@ -2,7 +2,7 @@
 
 Agent de candidature : il repère les offres, adapte CV et lettre à partir d'un profil maître vérifié, prépare l'envoi, et ne soumet rien sans la validation de l'utilisateur.
 
-Le cahier des charges et le plan d'implémentation sont dans le document « Cahier des charges – Agent IA de candidature (SaaS) ». Ce dépôt couvre le **sprint S0 (fondations)**, le **sprint S1 (profil maître)**, le **sprint S2 (veille et score)** et le **sprint S3 (documents)**.
+Le cahier des charges et le plan d'implémentation sont dans le document « Cahier des charges – Agent IA de candidature (SaaS) ». Ce dépôt couvre le **sprint S0 (fondations)**, le **sprint S1 (profil maître)**, le **sprint S2 (veille et score)**, le **sprint S3 (documents)** et le **sprint S4 (envoi et suivi)**.
 
 ## Contenu
 
@@ -40,6 +40,15 @@ Le cahier des charges et le plan d'implémentation sont dans le document « Cahi
 - **Contrôles anti-invention** (`packages/core/src/documents.ts`, testés) : identifiants inexistants, paragraphe sans référence, chiffre absent des éléments cités, sigle ou nom d'outil absent du profil et de l'offre (ou présent dans les lacunes), donnée masquée, adresse ou lien inattendu. Un échec renvoie la liste exacte au modèle pour un second essai, puis la candidature passe en « échec » avec le motif : rien n'est corrigé en silence. Limite connue : un chiffre écrit en lettres ou une affirmation fausse sans chiffre ni sigle ne sont pas détectés ; la relecture humaine reste la barrière finale.
 - **Une page** : si le CV déborde, le code retire des missions (les dernières de l'expérience la plus fournie), jamais la mise en forme ; le CV Word reprend le contenu retenu. Une lettre trop longue est refusée.
 - **Confidentialité** : le modèle ne reçoit ni nom, ni e-mail, ni téléphone, ni champs masqués ; consentement requis. Les fichiers sont dans le stockage sous `<user_id>/<candidature>/` et ne sont servis que par des liens signés de 5 minutes.
+
+## Envoi et suivi (S4)
+
+- **Brouillon Gmail** : après validation des documents, l'utilisateur confirme le destinataire (les adresses trouvées dans l'offre ne sont que des suggestions), relit l'objet et le message, puis demande le brouillon. Le worker le crée dans Gmail avec le CV et la lettre en PDF. **Postula n'envoie jamais** : l'utilisateur relit et envoie depuis Gmail, puis marque la candidature « envoyée ».
+- **Portée Google minimale** : `gmail.compose` (créer des brouillons), sans lecture de la boîte. Le code n'appelle pas l'API d'envoi. La connexion utilise OAuth avec PKCE et un état anti-falsification.
+- **Jeton** : chiffré (AES-256-GCM, clé `TOKEN_ENCRYPTION_KEY`) avant d'entrer en base ; aucun rôle utilisateur ne peut le lire, seul le worker le déchiffre. « Déconnecter » supprime la copie de Postula.
+- **En-têtes** : un saut de ligne dans le destinataire, l'objet ou un nom de fichier est refusé (pas d'injection d'en-tête), côté base et côté worker.
+- **Suivi** : liste des candidatures par statut, dates d'envoi, « à relancer » après 10 jours, bloc « À faire » du tableau de bord (documents à relire, brouillon à envoyer, dates limites sous 3 jours, échecs). Chaque changement de statut est inscrit au journal (identifiants et statuts seulement). Les notifications sont dans l'application ; l'envoi par e-mail viendra avec le fournisseur d'e-mail.
+- **Configuration Google** : créer un client OAuth (type « Application Web ») dans Google Cloud, activer l'API Gmail, déclarer l'adresse de retour `<URL de l'app>/auth/google/callback`, puis renseigner `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (web et worker) et `TOKEN_ENCRYPTION_KEY` (`openssl rand -base64 32`, identique sur le web et le worker). Tant que l'application Google est en mode test, seuls les comptes de test déclarés peuvent se connecter ; la portée `gmail.compose` est « sensible » et demandera une vérification Google avant l'ouverture au public.
 
 ## Règles d'accès
 

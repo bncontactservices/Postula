@@ -312,6 +312,100 @@ describe("documents (S3)", () => {
   });
 });
 
+describe("envoi et suivi (S4)", () => {
+  const store = (user: string) =>
+    as(db, "authenticated", user, (tx) =>
+      tx.query("select public.store_google_connection($1, $2, $3)", [
+        `${user.slice(0, 4)}@gmail.test`,
+        "v1:jeton-chiffre",
+        "gmail.compose",
+      ]),
+    );
+  const request = (user: string, to = "rh@employeur.test", subject = "Candidature") =>
+    as(db, "authenticated", user, (tx) =>
+      tx.query("select public.request_gmail_draft($1::uuid, $2, $3, $4)", [ids.application, to, subject, "Bonjour"]),
+    );
+  const setApp = (sql: string) =>
+    as(db, "service_role", null, (tx) => tx.query(`update applications set ${sql} where id = $1`, [ids.application]));
+
+  it("le jeton chiffré n'est lisible par aucun utilisateur, pas même son propriétaire", async () => {
+    await store(alice);
+    await expect(
+      as(db, "authenticated", alice, (tx) => tx.query("select refresh_token_enc from google_connections")),
+    ).rejects.toThrow(/permission denied/);
+    const own = await as(db, "authenticated", alice, (tx) => tx.query("select email from google_connections"));
+    expect(own.rows).toHaveLength(1);
+    expect(await count(bob, "google_connections")).toBe(0);
+    const svc = await as(db, "service_role", null, (tx) => tx.query("select refresh_token_enc from google_connections"));
+    expect(svc.rows).toEqual([{ refresh_token_enc: "v1:jeton-chiffre" }]);
+  });
+
+  it("l'utilisateur n'écrit pas directement dans google_connections", async () => {
+    await expect(
+      as(db, "authenticated", bob, (tx) =>
+        tx.query("insert into google_connections (user_id, email, refresh_token_enc) values ($1, 'b@x.test', 'x')", [bob]),
+      ),
+    ).rejects.toThrow(/permission denied/);
+  });
+
+  it("le brouillon exige des documents validés, un destinataire valide et le bon propriétaire", async () => {
+    await setApp("status = 'a_relire', generation_state = 'terminee', draft_state = null");
+    await expect(request(alice)).rejects.toThrow(/non prête/); // pas encore validée
+    await setApp("status = 'prete'");
+    await expect(request(alice, "pas-une-adresse")).rejects.toThrow(/destinataire invalide/);
+    await expect(request(alice, "a@b.test\nBcc: pirate@x.test")).rejects.toThrow(/destinataire invalide/);
+    await expect(request(bob)).rejects.toThrow(/Gmail non connecté/);
+    await store(bob);
+    await expect(request(bob)).rejects.toThrow(/non prête/); // la candidature d'Alice n'est pas à Bob
+
+    await request(alice, "rh@employeur.test", "Candidature\nBcc: pirate@x.test");
+    const row = await as(db, "service_role", null, (tx) =>
+      tx.query<{ draft_state: string; email_subject: string; email_to: string }>(
+        "select draft_state, email_subject, email_to from applications where id = $1",
+        [ids.application],
+      ),
+    );
+    expect(row.rows[0]).toEqual({
+      draft_state: "demande",
+      email_to: "rh@employeur.test",
+      email_subject: "Candidature Bcc: pirate@x.test", // les sauts de ligne sont aplatis : pas d'en-tête injecté
+    });
+    await expect(request(alice)).rejects.toThrow(/non prête/); // une demande en cours ne se double pas
+  });
+
+  it("l'utilisateur ne touche pas à l'état du brouillon", async () => {
+    await expect(
+      as(db, "authenticated", alice, (tx) =>
+        tx.query("update applications set draft_state = 'creee' where id = $1", [ids.application]),
+      ),
+    ).rejects.toThrow(/permission denied/);
+  });
+
+  it("le passage à « envoyée » date l'envoi et alimente le journal, sans donnée personnelle", async () => {
+    const before = await count(alice, "audit_log");
+    await as(db, "authenticated", alice, (tx) =>
+      tx.query("update applications set status = 'envoyee' where id = $1", [ids.application]),
+    );
+    const row = await as(db, "service_role", null, (tx) =>
+      tx.query<{ submitted_at: string | null }>("select submitted_at from applications where id = $1", [ids.application]),
+    );
+    expect(row.rows[0]!.submitted_at).not.toBeNull();
+    expect(await count(alice, "audit_log")).toBe(before + 1);
+    const last = await as(db, "authenticated", alice, (tx) =>
+      tx.query<{ event: string; payload: Record<string, string> }>(
+        "select event, payload from audit_log where event = 'candidature_statut' order by id desc limit 1",
+      ),
+    );
+    expect(last.rows[0]!.payload).toMatchObject({ de: "prete", vers: "envoyee" });
+    expect(Object.keys(last.rows[0]!.payload).sort()).toEqual(["application_id", "de", "vers"]);
+  });
+
+  it("supprimer sa connexion Gmail est possible", async () => {
+    await as(db, "authenticated", alice, (tx) => tx.query("delete from google_connections"));
+    expect(await count(alice, "google_connections")).toBe(0);
+  });
+});
+
 describe("stockage", () => {
   it("chacun ne lit et n'écrit que dans son dossier", async () => {
     await as(db, "authenticated", alice, (tx) =>

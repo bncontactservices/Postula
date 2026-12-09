@@ -1,10 +1,11 @@
-import { contactLine, dateRange, longDate, type DocumentContent } from "@postula/core";
+import { contactLine, dateRange, daysBetween, defaultEmailDraft, extractEmails, longDate, needsFollowUp, type DocumentContent } from "@postula/core";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/supabase/server";
-import { abandonApplication, regenerateApplication, validateApplication } from "../actions";
+import { abandonApplication, markApplication, regenerateApplication, validateApplication } from "../actions";
+import { DraftForm } from "../draft-form";
 import { AutoRefresh } from "../auto-refresh";
 import { GENERATION_LABELS, STATUS_LABELS } from "../labels";
 
@@ -25,7 +26,7 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
   const { data: app } = await supabase
     .from("applications")
     .select(
-      "id, status, generation_state, generation_error, content, profile_version, prompt_versions, jobs(title, employer, url, location, deadline)",
+      "id, status, generation_state, generation_error, content, profile_version, prompt_versions, submitted_at, email_to, email_subject, email_body, draft_state, draft_error, jobs(title, employer, url, location, deadline, raw_text)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -37,6 +38,7 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
     url: string;
     location: string | null;
     deadline: string | null;
+    raw_text: string | null;
   } | null;
   const content = app.content as DocumentContent | null;
   const ready = app.generation_state === "terminee" && content;
@@ -53,7 +55,16 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
     }
   }
 
-  const pending = app.generation_state === "en_attente" || app.generation_state === "en_cours";
+  const { data: gmail } = await supabase.from("google_connections").select("email").maybeSingle();
+  const draftPending = app.draft_state === "demande" || app.draft_state === "en_cours";
+  const pending = app.generation_state === "en_attente" || app.generation_state === "en_cours" || draftPending;
+  const suggestions = extractEmails(job?.raw_text ?? "");
+  const defaults = defaultEmailDraft({
+    jobTitle: job?.title ?? "",
+    name: content?.cv.identite.nom ?? "",
+    phone: content?.cv.identite.telephone,
+  });
+  const now = new Date();
   const editable = ["brouillon", "a_relire", "prete"].includes(app.status);
 
   return (
@@ -83,7 +94,7 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
 
       {pending && (
         <p className="notice info" role="status">
-          L&apos;agent prépare vos documents. Cette page se met à jour toute seule (quelques instants à quelques minutes).
+          L&apos;agent travaille sur cette candidature. Cette page se met à jour toute seule (quelques instants à quelques minutes).
         </p>
       )}
 
@@ -176,14 +187,82 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
                   Abandonner
                 </button>
               </form>
-              <p className="muted small" style={{ flexBasis: "100%", margin: 0 }}>
-                L&apos;envoi (brouillon Gmail avec pièces jointes) arrive au sprint suivant : rien n&apos;est envoyé.
-              </p>
             </section>
           )}
+
+          <section className="card stack">
+            <h2>Envoi</h2>
+            {app.status === "prete" || app.draft_state ? (
+              <>
+                {app.draft_state === "creee" ? (
+                  <p className="notice info">
+                    Brouillon créé dans votre Gmail{gmail ? ` (${gmail.email})` : ""}, à {app.email_to}.{" "}
+                    <a href="https://mail.google.com/mail/u/0/#drafts" target="_blank" rel="noopener noreferrer">
+                      Ouvrir les brouillons
+                    </a>
+                    . Relisez-le et envoyez-le depuis Gmail : Postula n&apos;envoie rien.
+                  </p>
+                ) : draftPending ? (
+                  <p className="notice info" role="status">
+                    Création du brouillon en cours…
+                  </p>
+                ) : app.status === "prete" ? (
+                  gmail ? (
+                    <>
+                      {app.draft_state === "echec" && (
+                        <p className="notice error" role="alert">
+                          {app.draft_error ?? "La création du brouillon a échoué."}
+                        </p>
+                      )}
+                      <DraftForm
+                        id={app.id}
+                        suggestions={suggestions}
+                        to={app.email_to ?? (suggestions.length === 1 ? suggestions[0]! : "")}
+                        subject={app.email_subject ?? defaults.subject}
+                        body={app.email_body ?? defaults.body}
+                        retry={app.draft_state === "echec"}
+                      />
+                    </>
+                  ) : (
+                    <p className="notice warn">
+                      Pour créer le brouillon, <Link href="/reglages">connectez Gmail dans les réglages</Link>.
+                    </p>
+                  )
+                ) : null}
+              </>
+            ) : (
+              <p className="muted">Validez d&apos;abord les documents pour préparer l&apos;envoi.</p>
+            )}
+
+            <div className="row" style={{ flexWrap: "wrap" }}>
+              {["prete", "a_relire"].includes(app.status) && app.generation_state === "terminee" && (
+                <MarkButton id={app.id} to="envoyee" label="J'ai envoyé cette candidature" primary={app.draft_state === "creee"} />
+              )}
+              {app.status === "envoyee" && <MarkButton id={app.id} to="entretien" label="J'ai un entretien" primary />}
+              {["envoyee", "entretien"].includes(app.status) && <MarkButton id={app.id} to="refusee" label="Refusée" />}
+            </div>
+            {app.submitted_at && (
+              <p className="muted small">
+                Envoyée le {longDate(app.submitted_at.slice(0, 10))}
+                {needsFollowUp(app, now) ? ` : sans nouvelle depuis ${daysBetween(app.submitted_at, now)} jours, pensez à relancer.` : "."}
+              </p>
+            )}
+          </section>
         </>
       )}
     </>
+  );
+}
+
+function MarkButton({ id, to, label, primary }: { id: string; to: string; label: string; primary?: boolean }) {
+  return (
+    <form action={markApplication}>
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="to" value={to} />
+      <button type="submit" className={primary ? "button primary" : "button ghost"}>
+        {label}
+      </button>
+    </form>
   );
 }
 

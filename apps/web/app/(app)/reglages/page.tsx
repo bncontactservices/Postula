@@ -1,12 +1,18 @@
 import type { Metadata } from "next";
+import { googleConfig } from "@/lib/google";
 import { requireUser } from "@/lib/supabase/server";
+import { GmailCard } from "./gmail-card";
 import { SettingsForm } from "./settings-form";
 
 export const metadata: Metadata = { title: "Réglages" };
 
-export default async function ReglagesPage() {
+export default async function ReglagesPage({ searchParams }: { searchParams: Promise<{ gmail?: string }> }) {
+  const { gmail } = await searchParams;
   const { supabase } = await requireUser();
-  const { data } = await supabase.from("profiles").select("autonomy_level, locale").single();
+  const [{ data }, { data: connection }] = await Promise.all([
+    supabase.from("profiles").select("autonomy_level, locale").single(),
+    supabase.from("google_connections").select("email, last_error").maybeSingle(),
+  ]);
 
   return (
     <>
@@ -15,6 +21,7 @@ export default async function ReglagesPage() {
         <p className="muted">Les valeurs par défaut sont les plus prudentes. Chaque changement vaut pour les candidatures futures.</p>
       </header>
       <SettingsForm autonomyLevel={data?.autonomy_level ?? 2} locale={data?.locale ?? "fr"} />
+      <GmailCard configured={googleConfig() !== null} connection={connection} result={gmail} />
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { AUTONOMY_LABELS, autonomyLevel, subscriptionRow } from "@postula/core";
+import { AUTONOMY_LABELS, autonomyLevel, daysBetween, needsFollowUp, subscriptionRow } from "@postula/core";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireUser } from "@/lib/supabase/server";
@@ -12,12 +12,44 @@ export default async function TableauDeBord() {
 
   // Chaque requête passe par les règles d'accès : seules les lignes de
   // l'utilisateur connecté sont comptées.
-  const [jobs, applications, profile, subscription] = await Promise.all([
+  const [jobs, applications, profile, subscription, tracked] = await Promise.all([
     supabase.from("jobs").select("id", { count: "exact", head: true }),
     supabase.from("applications").select("id", { count: "exact", head: true }),
     supabase.from("profiles").select("autonomy_level").single(),
     supabase.from("subscriptions").select("user_id, plan, status, current_period_end, provider, provider_ref").single(),
+    supabase
+      .from("applications")
+      .select("id, status, generation_state, draft_state, submitted_at, jobs(title, deadline)")
+      .not("status", "in", "(abandonnee,refusee)"),
   ]);
+
+  // À faire : ce qui attend l'utilisateur (notifications dans l'application).
+  type Tracked = {
+    id: string;
+    status: string;
+    generation_state: string;
+    draft_state: string | null;
+    submitted_at: string | null;
+    jobs: { title: string | null; deadline: string | null } | { title: string | null; deadline: string | null }[] | null;
+  };
+  const now = new Date();
+  const soon = new Date(now.getTime() + 3 * 86_400_000).toISOString().slice(0, 10);
+  const today = now.toISOString().slice(0, 10);
+  const todo: { key: string; href: string; text: string; warn?: boolean }[] = [];
+  for (const a of (tracked.data ?? []) as Tracked[]) {
+    const job = Array.isArray(a.jobs) ? a.jobs[0] : a.jobs;
+    const title = job?.title ?? "une offre";
+    const href = `/candidatures/${a.id}`;
+    if (a.generation_state === "echec") todo.push({ key: `${a.id}-g`, href, text: `Préparation impossible : ${title}`, warn: true });
+    else if (a.generation_state === "terminee" && a.status === "a_relire") todo.push({ key: `${a.id}-r`, href, text: `Documents à relire et valider : ${title}` });
+    if (a.status === "prete" && a.draft_state !== "creee") todo.push({ key: `${a.id}-d`, href, text: `Créer le brouillon Gmail : ${title}` });
+    if (a.draft_state === "echec") todo.push({ key: `${a.id}-e`, href, text: `Brouillon Gmail en échec : ${title}`, warn: true });
+    if (a.draft_state === "creee" && a.status === "prete") todo.push({ key: `${a.id}-s`, href, text: `Brouillon créé : envoyez-le depuis Gmail, puis marquez la candidature envoyée (${title})` });
+    if (needsFollowUp(a, now)) todo.push({ key: `${a.id}-f`, href, text: `À relancer, envoyée il y a ${daysBetween(a.submitted_at!, now)} jours : ${title}` });
+    if (job?.deadline && ["brouillon", "a_relire", "prete"].includes(a.status) && job.deadline >= today && job.deadline <= soon) {
+      todo.push({ key: `${a.id}-l`, href, text: `Date limite le ${job.deadline} : ${title}`, warn: true });
+    }
+  }
 
   const level = autonomyLevel.safeParse(profile.data?.autonomy_level);
   const sub = subscriptionRow.safeParse(subscription.data);
@@ -43,6 +75,19 @@ export default async function TableauDeBord() {
           <span className="muted">abonnement</span>
         </div>
       </section>
+
+      {todo.length > 0 && (
+        <section className="card stack" aria-label="À faire">
+          <h2>À faire</h2>
+          <ul className="todo">
+            {todo.map((t) => (
+              <li key={t.key}>
+                <Link href={t.href}>{t.text}</Link> {t.warn && <span className="badge warn">Attention</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="card">
         <h2>Pour commencer</h2>

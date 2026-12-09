@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { daysBetween, needsFollowUp } from "@postula/core";
 import { requireUser } from "@/lib/supabase/server";
 import { GENERATION_LABELS, STATUS_LABELS } from "./labels";
 
@@ -10,6 +11,8 @@ type Row = {
   status: string;
   generation_state: string;
   created_at: string;
+  submitted_at: string | null;
+  draft_state: string | null;
   jobs: { title: string | null; employer: string | null } | { title: string | null; employer: string | null }[] | null;
 };
 
@@ -17,9 +20,11 @@ export default async function CandidaturesPage() {
   const { supabase } = await requireUser();
   const { data } = await supabase
     .from("applications")
-    .select("id, status, generation_state, created_at, jobs(title, employer)")
+    .select("id, status, generation_state, created_at, submitted_at, draft_state, jobs(title, employer)")
     .order("created_at", { ascending: false });
   const rows = (data ?? []) as Row[];
+  const now = new Date();
+  const counts = rows.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.status]: (acc[r.status] ?? 0) + 1 }), {});
 
   return (
     <>
@@ -30,6 +35,18 @@ export default async function CandidaturesPage() {
           validez ; rien n&apos;est envoyé sans vous.
         </p>
       </header>
+
+      {rows.length > 0 && (
+        <div className="row" style={{ flexWrap: "wrap" }} aria-label="Répartition par statut">
+          {Object.entries(STATUS_LABELS).map(([key, label]) =>
+            counts[key] ? (
+              <span key={key} className={`badge${key === "a_relire" ? " warn" : ""}`}>
+                {label} : {counts[key]}
+              </span>
+            ) : null,
+          )}
+        </div>
+      )}
 
       {rows.length === 0 && (
         <p className="card muted">
@@ -50,7 +67,13 @@ export default async function CandidaturesPage() {
                 <span className={`badge${r.status === "prete" ? "" : r.generation_state === "echec" ? " warn" : ""}`}>
                   {STATUS_LABELS[r.status] ?? r.status}
                 </span>
-                <span className="muted small">{GENERATION_LABELS[r.generation_state] ?? ""}</span>
+                <span className="muted small">
+                  {r.status === "envoyee" && r.submitted_at
+                    ? `Envoyée il y a ${daysBetween(r.submitted_at, now)} j${needsFollowUp(r, now) ? " : à relancer" : ""}`
+                    : r.draft_state === "creee"
+                      ? "Brouillon Gmail créé"
+                      : (GENERATION_LABELS[r.generation_state] ?? "")}
+                </span>
               </div>
             </Link>
           );

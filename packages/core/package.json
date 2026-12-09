@@ -6,7 +6,8 @@
   "description": "Schémas, prompts versionnés et évaluations partagés par le web et le worker.",
   "exports": {
     ".": "./src/index.ts",
-    "./prompts": "./src/prompts.ts"
+    "./prompts": "./src/prompts.ts",
+    "./crypto": "./src/crypto.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
