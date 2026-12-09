@@ -2,7 +2,7 @@
 
 Agent de candidature : il repère les offres, adapte CV et lettre à partir d'un profil maître vérifié, prépare l'envoi, et ne soumet rien sans la validation de l'utilisateur.
 
-Le cahier des charges et le plan d'implémentation sont dans le document « Cahier des charges – Agent IA de candidature (SaaS) ». Ce dépôt en est à la fin du **sprint S0 (fondations)**.
+Le cahier des charges et le plan d'implémentation sont dans le document « Cahier des charges – Agent IA de candidature (SaaS) ». Ce dépôt couvre le **sprint S0 (fondations)** et le début du **sprint S1 (profil maître)**.
 
 ## Contenu
 
@@ -14,6 +14,16 @@ Le cahier des charges et le plan d'implémentation sont dans le document « Cahi
 | `supabase/migrations` | Schéma des 11 tables, règles d'accès par ligne, stockage |
 | `tests/rls` | Tests de la migration dans Postgres en mémoire (PGlite), sans Docker |
 | `tests/e2e` | Test d'isolation de bout en bout sur un vrai Supabase |
+
+## Profil maître (S1)
+
+- `/profil` : import d'un CV (PDF ou Word), extraction par un modèle de langage, puis relecture et édition rubrique par rubrique.
+- Chaque expérience, mission, formation, certification, compétence et langue a un identifiant stable : c'est le `source_ref` cité par les prompts.
+- Les valeurs incertaines sont signalées (« À relire ») et le profil ne peut pas être validé tant qu'il en reste. Âge, situation matrimoniale et références vont dans les champs masqués, jamais envoyés.
+- L'import exige un consentement explicite pour l'envoi du texte du CV à un fournisseur externe ; il est enregistré dans `profiles.consents`.
+- Sans `ANTHROPIC_API_KEY`, l'import est désactivé et la saisie à la main reste disponible.
+- Provisoire : l'extraction s'exécute dans l'application web. Elle passera par la file de tâches du worker au sprint S2.
+- Le fichier d'origine est gardé dans le dossier privé `documents/<user_id>/cv-source/`.
 
 ## Règles d'accès
 
