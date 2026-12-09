@@ -32,7 +32,7 @@ export default async function OffresPage() {
     supabase.from("job_sources").select("id, type, url, active, last_fetched_at, last_error").order("created_at"),
     supabase
       .from("jobs")
-      .select("id, url, title, employer, location, deadline, fetched_at, job_matches(id, score, status, rationale, gaps)")
+      .select("id, url, title, employer, location, deadline, fetched_at, job_matches(id, score, status, rationale, gaps), applications(id)")
       .order("fetched_at", { ascending: false })
       .limit(100),
     supabase.from("master_profiles").select("version").not("validated_at", "is", null).limit(1),
@@ -41,7 +41,8 @@ export default async function OffresPage() {
   const rows = (jobs ?? []).map((j) => {
     const raw = j.job_matches as MatchRow | MatchRow[] | null;
     const match = Array.isArray(raw) ? (raw[0] ?? null) : raw;
-    return { ...j, match };
+    const applicationId = (j.applications as { id: string }[] | { id: string } | null);
+    return { ...j, match, applicationId: Array.isArray(applicationId) ? (applicationId[0]?.id ?? null) : (applicationId?.id ?? null) };
   });
   rows.sort((a, b) => (b.match?.score ?? -1) - (a.match?.score ?? -1));
 
@@ -139,6 +140,7 @@ function JobCard({
     location: string | null;
     deadline: string | null;
     match: MatchRow | null;
+    applicationId: string | null;
   };
 }) {
   const m = job.match;
@@ -186,8 +188,13 @@ function JobCard({
         )}
         {m && (
           <div className="row">
-            {m.status !== "retenue" && <StatusButton id={m.id} status="retenue" label="Retenir" primary />}
+            {m.status !== "retenue" && <StatusButton id={m.id} status="retenue" label="Retenir et préparer la candidature" primary />}
             {m.status === "retenue" && <span className="badge">Retenue</span>}
+            {m.status === "retenue" && job.applicationId && (
+              <a className="button ghost" href={`/candidatures/${job.applicationId}`}>
+                Voir la candidature
+              </a>
+            )}
             {m.status !== "ecartee" ? (
               <StatusButton id={m.id} status="ecartee" label="Écarter" />
             ) : (

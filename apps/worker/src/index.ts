@@ -2,10 +2,11 @@ import { PROMPTS, loadPrompt, type PromptName } from "@postula/core/prompts";
 import { db, log } from "./db";
 import { pollSources } from "./veille";
 import { scoreJobs } from "./scoring";
+import { generateDocuments } from "./documents";
 
 // Worker de veille : relit les sources arrivées à échéance, puis note les
 // nouvelles offres. `--once` fait un seul passage (utile en test et en cron).
-// À partir de S3, il traitera aussi la génération de documents.
+// Il génère aussi les documents (CV, lettre) des candidatures en attente.
 
 const once = process.argv.includes("--once");
 const TICK_SECONDS = Number(process.env.WORKER_TICK_SECONDS ?? 300);
@@ -25,7 +26,8 @@ async function tick() {
   try {
     const veille = await pollSources();
     const scored = await scoreJobs();
-    log(`passage terminé : ${veille.sources} source(s) lue(s), ${veille.newJobs} nouvelle(s) offre(s), ${scored} offre(s) notée(s)`);
+    const generated = await generateDocuments();
+    log(`passage terminé : ${veille.sources} source(s) lue(s), ${veille.newJobs} nouvelle(s) offre(s), ${scored} offre(s) notée(s), ${generated} candidature(s) préparée(s)`);
   } catch (e) {
     log(`passage en échec : ${e instanceof Error ? e.message : e}`);
   }

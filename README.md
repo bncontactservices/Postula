@@ -2,14 +2,14 @@
 
 Agent de candidature : il repère les offres, adapte CV et lettre à partir d'un profil maître vérifié, prépare l'envoi, et ne soumet rien sans la validation de l'utilisateur.
 
-Le cahier des charges et le plan d'implémentation sont dans le document « Cahier des charges – Agent IA de candidature (SaaS) ». Ce dépôt couvre le **sprint S0 (fondations)**, le **sprint S1 (profil maître)** et le **sprint S2 (veille et score)**.
+Le cahier des charges et le plan d'implémentation sont dans le document « Cahier des charges – Agent IA de candidature (SaaS) ». Ce dépôt couvre le **sprint S0 (fondations)**, le **sprint S1 (profil maître)**, le **sprint S2 (veille et score)** et le **sprint S3 (documents)**.
 
 ## Contenu
 
 | Dossier | Rôle |
 | --- | --- |
 | `apps/web` | Interface Next.js 16 : connexion, tableau de bord, réglages, écrans des sprints suivants |
-| `apps/worker` | Worker de veille : lit les sources, enregistre les offres, calcule les scores |
+| `apps/worker` | Worker : veille des sources, scores, génération des documents (Word et PDF) |
 | `packages/core` | Schémas Zod, listes de valeurs, prompts versionnés (`prompts/*.v1.txt`) |
 | `supabase/migrations` | Schéma des 11 tables, règles d'accès par ligne, stockage |
 | `tests/rls` | Tests de la migration dans Postgres en mémoire (PGlite), sans Docker |
@@ -32,6 +32,14 @@ Le cahier des charges et le plan d'implémentation sont dans le document « Cahi
 - **Score** : le modèle extrait les exigences de l'offre et indique ce que le profil couvre (avec les références du profil) ; le **code** calcule le score (obligatoires 70, souhaitables 20, préférences 10), plafonné à 40 si une exigence éliminatoire manque. Une couverture sans référence valide au profil est ramenée à « absente ». Date limite dépassée ou inconnue : statut « à vérifier ».
 - **Confidentialité** : seul le profil validé est analysé, sans nom, e-mail ni téléphone, et seulement si l'utilisateur a consenti à l'usage d'un modèle externe. Chaque score garde la version du profil et des prompts.
 - Lancer un passage : `pnpm --filter @postula/worker start --once` (variables `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`). Sans `--once`, le worker repasse toutes les `WORKER_TICK_SECONDS` secondes (300 par défaut) ; une source est relue au plus toutes les `VEILLE_INTERVAL_HOURS` heures (24).
+
+## Documents (S3)
+
+- **Parcours** : « Retenir et préparer la candidature » (page Offres) crée la candidature ; le worker génère CV et lettre (Word et PDF, une page chacun) ; l'utilisateur relit l'aperçu, télécharge, puis valide. Rien n'est envoyé : l'envoi arrive en S4. « Régénérer » relance la préparation.
+- **Le modèle choisit et reformule, le code recopie** : identité, dates, employeurs, intitulés, diplômes et langues viennent du profil par identifiant. Le modèle ne produit que résumé, missions reformulées (chacune rattachée à une mission du profil) et paragraphes de lettre (chacun rattaché au profil).
+- **Contrôles anti-invention** (`packages/core/src/documents.ts`, testés) : identifiants inexistants, paragraphe sans référence, chiffre absent des éléments cités, sigle ou nom d'outil absent du profil et de l'offre (ou présent dans les lacunes), donnée masquée, adresse ou lien inattendu. Un échec renvoie la liste exacte au modèle pour un second essai, puis la candidature passe en « échec » avec le motif : rien n'est corrigé en silence. Limite connue : un chiffre écrit en lettres ou une affirmation fausse sans chiffre ni sigle ne sont pas détectés ; la relecture humaine reste la barrière finale.
+- **Une page** : si le CV déborde, le code retire des missions (les dernières de l'expérience la plus fournie), jamais la mise en forme ; le CV Word reprend le contenu retenu. Une lettre trop longue est refusée.
+- **Confidentialité** : le modèle ne reçoit ni nom, ni e-mail, ni téléphone, ni champs masqués ; consentement requis. Les fichiers sont dans le stockage sous `<user_id>/<candidature>/` et ne sont servis que par des liens signés de 5 minutes.
 
 ## Règles d'accès
 

@@ -57,7 +57,17 @@ export async function setMatchStatus(formData: FormData) {
   const id = idSchema.safeParse(formData.get("id"));
   const status = z.enum(JOB_MATCH_STATUSES).safeParse(formData.get("status"));
   if (!id.success || !status.success) return;
-  const { supabase } = await requireUser();
-  await supabase.from("job_matches").update({ status: status.data }).eq("id", id.data);
+  const { supabase, userId } = await requireUser();
+  const { data: match } = await supabase
+    .from("job_matches")
+    .update({ status: status.data })
+    .eq("id", id.data)
+    .select("job_id")
+    .maybeSingle();
+  // Retenir une offre crée la candidature (une par offre) ; le worker prépare les documents.
+  if (status.data === "retenue" && match) {
+    await supabase.from("applications").insert({ user_id: userId, job_id: match.job_id });
+  }
   revalidatePath("/offres");
+  revalidatePath("/candidatures");
 }

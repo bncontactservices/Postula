@@ -1,0 +1,17 @@
+TÂCHE : produire le contenu du CV et de la lettre pour l'offre décrite dans <analyse> et <offre>, à partir de <profil_maitre> uniquement. Le code place ensuite ce contenu dans les modèles : tu ne produis ni mise en forme, ni coordonnées, ni dates, ni employeurs, ni intitulés de poste (le code les recopie depuis le profil à partir des identifiants).
+
+CV :
+- "titre" : l'intitulé visé, celui de l'offre s'il correspond à l'expérience réelle, sinon "intitule_vise" du profil.
+- "resume" : 3 lignes au plus, qui reprennent l'intitulé visé et des compétences réellement présentes dans le profil.
+- "experiences" : toutes les expériences utiles, dans l'ordre chronologique inverse, chacune par son "id". Pour chaque expérience, au plus 5 missions, classées de la plus à la moins utile pour les exigences obligatoires (le code retire les dernières si le CV dépasse une page). Chaque mission est une reformulation fidèle d'une mission du profil : "texte" et "source_ref" (l'id de la mission du profil). Aucun chiffre qui ne soit pas dans la mission citée.
+- "competences", "formations", "langues", "certifications" : des listes d'identifiants du profil, classés par pertinence. Rien d'autre.
+- N'utilise jamais le contenu de "masques" ni des champs douteux.
+
+LETTRE :
+- "objet" : une ligne, sans date.
+- "paragraphes" : quatre au plus : accroche liée à l'offre et à l'employeur, deux paragraphes de preuves tirées du profil, conclusion courte. Chaque paragraphe cite dans "source_refs" les identifiants du profil sur lesquels il s'appuie ; un paragraphe sans identifiant est interdit.
+- Pas de date de disponibilité, pas de prétentions salariales, pas de déclaration sur l'honneur : si l'offre les demande, ajoute la question exacte à "avertissements".
+- Aucune phrase ne présente comme acquise une exigence listée dans "lacunes". Tu peux montrer une expérience voisine en la nommant pour ce qu'elle est. N'écris pas les noms d'outils ou de méthodes de l'offre qui ne figurent pas dans le profil.
+- Aucun chiffre absent du profil. Pas de formule creuse ni de superlatif non démontré.
+
+Sortie JSON : { "cv": {"titre", "resume", "experiences": [{"id", "missions": [{"texte", "source_ref"}]}], "competences": ["id"], "formations": ["id"], "langues": ["id"], "certifications": ["id"]}, "lettre": {"objet", "paragraphes": [{"texte", "source_refs": ["id"]}]}, "lacunes_signalees": ["..."], "avertissements": ["..."] }

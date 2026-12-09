@@ -5,21 +5,12 @@ import {
   generateJson,
   llmConfigured,
   masterProfileDataSchema,
-  type MasterProfileData,
+  profileForModel,
 } from "@postula/core";
 import { buildTaskPrompt } from "@postula/core/prompts";
 import { db, log } from "./db";
 
 const MAX_SCORES_PER_TICK = Number(process.env.MAX_SCORES_PER_TICK ?? 20);
-
-/**
- * Ce que le modèle reçoit du profil : aucun champ masqué, aucun doute, et pas
- * de coordonnées (nom, e-mail, téléphone) : elles ne servent pas à noter une offre.
- */
-export function profileForScoring(profile: MasterProfileData) {
-  const { masques: _masques, douteux: _douteux, identite, ...rest } = profile;
-  return { ...rest, identite: { ville: identite.ville, pays: identite.pays } };
-}
 
 type JobRow = { id: string; user_id: string; url: string; title: string | null; employer: string | null; location: string | null; deadline: string | null; raw_text: string | null };
 
@@ -64,7 +55,7 @@ export async function scoreJobs(today = new Date().toISOString().slice(0, 10)): 
     }
 
     const prompt = buildTaskPrompt("analyse-offre");
-    const profileJson = JSON.stringify(profileForScoring(parsed.data));
+    const profileJson = JSON.stringify(profileForModel(parsed.data));
     const prefsJson = JSON.stringify(account?.prefs ?? {});
 
     for (const job of userJobs) {

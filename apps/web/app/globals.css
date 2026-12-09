@@ -410,3 +410,56 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
 details summary {
   cursor: pointer;
 }
+
+/* Candidatures */
+.app-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  color: inherit;
+  text-decoration: none;
+}
+.app-row:hover {
+  border-color: var(--accent);
+}
+.app-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.2rem;
+}
+.paper {
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.paper h3 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.paper h4 {
+  margin: 1rem 0 0.35rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border-bottom: 1px solid var(--accent);
+  padding-bottom: 0.15rem;
+}
+.paper p {
+  margin: 0.35rem 0;
+}
+.paper ul {
+  margin: 0.2rem 0 0.6rem;
+  padding-left: 1.1rem;
+}
+.paper-title {
+  font-weight: 600;
+  color: var(--accent);
+}
+.paper-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}

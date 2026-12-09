@@ -249,6 +249,69 @@ describe("veille (S2)", () => {
   });
 });
 
+describe("documents (S3)", () => {
+  it("l'utilisateur ne touche ni à l'état de génération ni au contenu produit", async () => {
+    for (const sql of [
+      "update applications set generation_state = 'terminee' where id = $1",
+      "update applications set content = '{}' where id = $1",
+      "update applications set profile_version = 9 where id = $1",
+    ]) {
+      await expect(
+        as(db, "authenticated", alice, (tx) => tx.query(sql, [ids.application])),
+      ).rejects.toThrow(/permission denied/);
+    }
+    const ok = await as(db, "authenticated", alice, (tx) =>
+      tx.query("update applications set status = 'a_relire' where id = $1 returning id", [ids.application]),
+    );
+    expect(ok.rows).toHaveLength(1);
+  });
+
+  it("une seule candidature par offre", async () => {
+    await expect(
+      as(db, "authenticated", alice, (tx) =>
+        tx.query("insert into applications (user_id, job_id) values ($1, $2)", [alice, ids.job]),
+      ),
+    ).rejects.toThrow(/duplicate key/);
+  });
+
+  it("l'utilisateur ne crée pas une candidature déjà « terminée »", async () => {
+    await expect(
+      as(db, "authenticated", alice, (tx) =>
+        tx.query("insert into applications (user_id, job_id, generation_state) values ($1, $2, 'terminee')", [
+          alice,
+          ids.job,
+        ]),
+      ),
+    ).rejects.toThrow(/permission denied/);
+  });
+
+  it("seul le propriétaire relance la génération, et seulement quand elle est finie", async () => {
+    const run = (user: string) =>
+      as(db, "authenticated", user, (tx) =>
+        tx.query("select public.request_regeneration($1::uuid)", [ids.application]),
+      );
+    const state = () =>
+      as(db, "service_role", null, async (tx) => {
+        const r = await tx.query<{ generation_state: string }>(
+          "select generation_state from applications where id = $1",
+          [ids.application],
+        );
+        return r.rows[0]!.generation_state;
+      });
+
+    await run(alice); // encore « en_attente » : sans effet
+    expect(await state()).toBe("en_attente");
+
+    await as(db, "service_role", null, (tx) =>
+      tx.query("update applications set generation_state = 'terminee', content = '{}' where id = $1", [ids.application]),
+    );
+    await run(bob); // Bob : sans effet
+    expect(await state()).toBe("terminee");
+    await run(alice);
+    expect(await state()).toBe("en_attente");
+  });
+});
+
 describe("stockage", () => {
   it("chacun ne lit et n'écrit que dans son dossier", async () => {
     await as(db, "authenticated", alice, (tx) =>
