@@ -88,7 +88,7 @@ beforeAll(async () => {
       "insert into answers (user_id, question_key, value) values ($1, 'langues', 'français, anglais') returning id",
       [alice],
     );
-    await tx.query("insert into audit_log (user_id, event) values ($1, 'profil_importe')", [alice]);
+    await tx.query("select log_event('profil_importe')");
   });
 
   // 4. Le worker de formulaires écrit son passage.
@@ -621,6 +621,57 @@ describe("abonnements et paiement (S6)", () => {
     await setSub("current_period_end = now() - interval '1 day'");
     expect((await sub(dora)).plan).toBe("suspendue");
     await sql("authenticated", dora, "select cancel_subscription()"); // sans effet, sans erreur
+  });
+});
+
+describe("conformité et bêta fermée (S7)", () => {
+  const sql = (role: "authenticated" | "service_role" | "anon", user: string | null, query: string, params: unknown[] = []) =>
+    as(db, role, user, (tx) => tx.query(query, params));
+
+  it("le journal n'accepte que des événements connus, écrits au nom du compte connecté", async () => {
+    await expect(sql("authenticated", bob, "insert into audit_log (user_id, event) values ($1, 'paiement_confirme')", [bob])).rejects.toThrow(/permission denied/);
+    await expect(sql("authenticated", bob, "select log_event('paiement_confirme')")).rejects.toThrow(/événement inconnu/);
+    await expect(sql("anon", null, "select log_event('profil_valide')")).rejects.toThrow(/permission denied/);
+    await expect(sql("authenticated", bob, "select log_event('profil_valide', $1::jsonb)", [JSON.stringify({ x: "a".repeat(2000) })])).rejects.toThrow(/trop longues/);
+    const before = await count(bob, "audit_log");
+    await sql("authenticated", bob, "select log_event('export_donnees')");
+    expect(await count(bob, "audit_log")).toBe(before + 1);
+    expect(await count(alice, "audit_log")).toBeGreaterThan(0); // le sien seulement
+  });
+
+  it("la suppression de compte se demande, s'annule, et ne s'écrit pas à la main", async () => {
+    await expect(sql("authenticated", bob, "update profiles set deletion_requested_at = now() where user_id = $1", [bob])).rejects.toThrow(/permission denied/);
+    await sql("authenticated", bob, "select request_account_deletion()");
+    const asked = (await sql("service_role", null, "select deletion_requested_at is not null as asked from profiles where user_id = $1", [bob])).rows[0];
+    expect(asked).toEqual({ asked: true });
+    await sql("authenticated", bob, "select request_account_deletion()"); // sans effet de plus : la date d'origine reste
+    await sql("authenticated", bob, "select cancel_account_deletion()");
+    const cancelled = (await sql("service_role", null, "select deletion_requested_at is null as cancelled from profiles where user_id = $1", [bob])).rows[0];
+    expect(cancelled).toEqual({ cancelled: true });
+    const events = (await sql("service_role", null, "select event from audit_log where user_id = $1 and event like 'suppression%' order by id", [bob])).rows;
+    expect(events).toEqual([{ event: "suppression_demandee" }, { event: "suppression_annulee" }]);
+  });
+
+  it("bêta ouverte par défaut ; fermée, seuls les invités s'inscrivent", async () => {
+    expect((await sql("anon", null, "select beta_allows('inconnu@example.test') as ok")).rows[0]).toEqual({ ok: true });
+    await db.query("update app_settings set value = 'true' where key = 'beta_closed'");
+    try {
+      expect((await sql("anon", null, "select beta_allows('inconnu@example.test') as ok")).rows[0]).toEqual({ ok: false });
+      await expect(createUser(db, "inconnu@example.test")).rejects.toThrow(/inscription sur invitation/);
+      await db.query("insert into beta_invites (email) values ('invitee@example.test')");
+      expect((await sql("anon", null, "select beta_allows(' Invitee@Example.test ') as ok")).rows[0]).toEqual({ ok: true });
+      await expect(createUser(db, "invitee@example.test")).resolves.toBeTruthy();
+      // Les comptes existants continuent de fonctionner.
+      expect(await count(alice, "profiles")).toBe(1);
+    } finally {
+      await db.query("update app_settings set value = 'false' where key = 'beta_closed'");
+    }
+  });
+
+  it("personne ne lit les réglages de bêta ni la liste des invités", async () => {
+    await expect(sql("authenticated", alice, "select * from beta_invites")).rejects.toThrow(/permission denied/);
+    await expect(sql("authenticated", alice, "select * from app_settings")).rejects.toThrow(/permission denied/);
+    await expect(sql("anon", null, "select * from beta_invites")).rejects.toThrow(/permission denied/);
   });
 });
 

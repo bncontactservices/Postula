@@ -6,6 +6,7 @@ import { generateDocuments } from "./documents";
 import { createDrafts } from "./drafts";
 import { runFormAgents } from "./formulaires";
 import { processPayments } from "./payments";
+import { processAccountDeletions, purgeOldPreviews } from "./accounts";
 
 // Worker de veille : relit les sources arrivées à échéance, puis note les
 // nouvelles offres. `--once` fait un seul passage (utile en test et en cron).
@@ -38,7 +39,13 @@ async function tick() {
   }
 }
 
-// Les paiements tournent plus souvent que la veille : l'utilisateur attend son lien et sa confirmation.
+// Production : les réglages réservés aux tests ne doivent jamais être actifs (navigateur sur adresses locales).
+if (process.env.NODE_ENV === "production" && process.env.FORMS_ALLOW_LOCAL === "1") {
+  console.error("FORMS_ALLOW_LOCAL=1 est interdit en production.");
+  process.exit(1);
+}
+
+// Les paiements et suppressions de compte tournent plus souvent que la veille : l'utilisateur attend son lien et sa confirmation.
 const PAYMENT_TICK_SECONDS = Number(process.env.PAYMENT_TICK_SECONDS ?? 20);
 async function paymentTick() {
   try {
@@ -46,6 +53,12 @@ async function paymentTick() {
     if (r.links || r.settled || r.suspended) log(`paiements : ${r.links} lien(s), ${r.settled} confirmé(s), ${r.suspended} suspendu(s)`);
   } catch (e) {
     log(`paiements en échec : ${e instanceof Error ? e.message : e}`);
+  }
+  try {
+    await processAccountDeletions();
+    await purgeOldPreviews();
+  } catch (e) {
+    log(`conformité en échec : ${e instanceof Error ? e.message : e}`);
   }
 }
 

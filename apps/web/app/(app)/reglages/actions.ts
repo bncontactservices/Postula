@@ -18,10 +18,9 @@ export async function saveSettings(_prev: SettingsState, formData: FormData): Pr
   if (error) return { error: "Enregistrement impossible. Réessayez." };
 
   // Journal : type d'événement et valeurs de réglage, aucune donnée personnelle.
-  await supabase.from("audit_log").insert({
-    user_id: userId,
-    event: "reglages_modifies",
-    payload: { autonomy_level: parsed.data.autonomy_level, locale: parsed.data.locale },
+  await supabase.rpc("log_event", {
+    p_event: "reglages_modifies",
+    p_payload: { autonomy_level: parsed.data.autonomy_level, locale: parsed.data.locale },
   });
 
   revalidatePath("/", "layout");

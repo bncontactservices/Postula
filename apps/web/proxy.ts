@@ -6,7 +6,7 @@ import { supabaseEnv } from "@/lib/env";
 // vérification d'accès. Les pages revérifient l'utilisateur (requireUser) et
 // la base applique ses règles par ligne : ce fichier n'est pas la protection.
 
-const PUBLIC_PATHS = ["/connexion", "/auth", "/api/paiement"];
+const PUBLIC_PATHS = ["/connexion", "/auth", "/api/paiement", "/confidentialite"];
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });

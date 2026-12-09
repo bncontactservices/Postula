@@ -51,6 +51,6 @@ export async function GET(request: NextRequest) {
   });
   if (error) return back(request, "erreur");
 
-  await supabase.from("audit_log").insert({ user_id: userId, event: "gmail_connecte", payload: {} });
+  await supabase.rpc("log_event", { p_event: "gmail_connecte" });
   return back(request, "ok");
 }

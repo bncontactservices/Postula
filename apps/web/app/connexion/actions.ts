@@ -46,6 +46,11 @@ export async function signUp(_prev: AuthState, formData: FormData): Promise<Auth
 
   const origin = (await headers()).get("origin") ?? "";
   const supabase = await createClient();
+  // Bêta fermée : la base refuse aussi l'inscription ; ce contrôle donne seulement un message clair.
+  const { data: allowed } = await supabase.rpc("beta_allows", { p_email: parsed.data.email });
+  if (allowed === false) {
+    return { error: "L'inscription se fait sur invitation pendant la bêta fermée. Demandez une invitation à l'équipe Postula.", email };
+  }
   const { data, error } = await supabase.auth.signUp({
     ...parsed.data,
     options: { emailRedirectTo: `${origin}/auth/confirm` },

@@ -79,7 +79,7 @@ export async function importCv(_prev: ProfileState, formData: FormData): Promise
 
     const version = await storeProfile(supabase, userId, data);
     if (version === null) return { error: "Enregistrement du profil impossible. Réessayez." };
-    await supabase.from("audit_log").insert({ user_id: userId, event: "profil_importe", payload: { version } });
+    await supabase.rpc("log_event", { p_event: "profil_importe", p_payload: { version } });
 
     revalidatePath("/profil");
     return { info: `CV importé. Relisez chaque rubrique : ${data.douteux.length} point(s) sont signalés.` };
@@ -115,7 +115,7 @@ export async function saveProfile(_prev: ProfileState, formData: FormData): Prom
       .update({ validated_at: new Date().toISOString() })
       .eq("version", version);
     if (error) return { error: "Validation impossible. Réessayez." };
-    await supabase.from("audit_log").insert({ user_id: userId, event: "profil_valide", payload: { version } });
+    await supabase.rpc("log_event", { p_event: "profil_valide", p_payload: { version } });
   }
 
   revalidatePath("/profil");

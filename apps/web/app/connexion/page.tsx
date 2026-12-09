@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { AuthForm } from "./auth-form";
 
 export const metadata: Metadata = { title: "Connexion" };
@@ -24,6 +25,9 @@ export default async function ConnexionPage({
         </p>
       )}
       <AuthForm />
+      <p className="muted small">
+        En créant un compte, vous reconnaissez avoir lu la <Link href="/confidentialite">politique de confidentialité</Link>.
+      </p>
     </main>
   );
 }

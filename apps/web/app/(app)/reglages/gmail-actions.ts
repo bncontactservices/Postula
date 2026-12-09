@@ -6,6 +6,6 @@ import { requireUser } from "@/lib/supabase/server";
 export async function disconnectGmail() {
   const { supabase, userId } = await requireUser();
   await supabase.from("google_connections").delete().eq("user_id", userId);
-  await supabase.from("audit_log").insert({ user_id: userId, event: "gmail_deconnecte", payload: {} });
+  await supabase.rpc("log_event", { p_event: "gmail_deconnecte" });
   revalidatePath("/reglages");
 }

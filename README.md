@@ -70,6 +70,16 @@ Le cahier des charges et le plan d'implémentation sont dans le document « Cahi
 - **Configuration** : `PAYMENT_PROVIDER=cinetpay`, `CINETPAY_API_KEY`, `CINETPAY_SITE_ID` et `APP_URL` (origine publique de l'application) sur le worker ; l'adresse de notification à ouvrir au public est `<APP_URL>/api/paiement/notification`. L'application web n'a aucune clé de paiement.
 - **À confirmer avant la mise en production** : l'adaptateur CinetPay (`apps/worker/src/payments/cinetpay.ts`) a été écrit d'après la documentation publique, sans compte marchand : noms de champs, codes de réponse (`201`, `00`, `ACCEPTED`), format de l'identifiant de transaction et frais sont à valider en bac à sable avec de vrais paiements Wave et Orange Money de test. Il est testé contre un faux agrégateur local. Un autre agrégateur (PayDunya) se branche en implémentant `PaymentProvider`.
 
+## Conformité et bêta fermée (S7)
+
+- **Vos données** (Réglages) : consentement au modèle externe retirable, export JSON (`/reglages/export`), suppression de compte différée de 24 h et annulable. Le worker (`apps/worker/src/accounts.ts`) révoque l'accès Gmail, efface les fichiers des dépôts `documents` et `identite`, supprime le compte (les lignes partent en cascade ; le journal garde un horodatage) et purge les captures de formulaires après 30 jours.
+- **Journal** : plus d'écriture directe ; seule la fonction `log_event` accepte une liste d'événements fixe, au nom du compte connecté.
+- **Bêta fermée** : `app_settings.beta_closed` + table `beta_invites` ; refus au niveau de la base (voir `docs/conformite/beta-fermee.md`). Ouverte par défaut.
+- **Confidentialité** : page publique `/confidentialite` (champs `[ ]` à compléter), en-têtes de sécurité et CSP (`next.config.ts`).
+- **Documents** : `docs/conformite/` (projet de déclaration CDP, registre, revue de sécurité, procédure de bêta) — à faire relire par un juriste.
+- Variables : `ACCOUNT_DELETION_DELAY_HOURS` (24), `PREVIEW_RETENTION_DAYS` (30), `GOOGLE_REVOKE_URL` (tests).
+- **Porte 3** (10 abonnés payants) est un objectif commercial : le code ne l'atteint pas.
+
 ## Règles d'accès
 
 - Chaque table a un `user_id` et une règle d'accès par ligne : un utilisateur ne voit et ne modifie que ses lignes.
