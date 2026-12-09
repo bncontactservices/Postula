@@ -2,14 +2,14 @@
 
 Agent de candidature : il repère les offres, adapte CV et lettre à partir d'un profil maître vérifié, prépare l'envoi, et ne soumet rien sans la validation de l'utilisateur.
 
-Le cahier des charges et le plan d'implémentation sont dans le document « Cahier des charges – Agent IA de candidature (SaaS) ». Ce dépôt couvre le **sprint S0 (fondations)** et le début du **sprint S1 (profil maître)**.
+Le cahier des charges et le plan d'implémentation sont dans le document « Cahier des charges – Agent IA de candidature (SaaS) ». Ce dépôt couvre le **sprint S0 (fondations)**, le **sprint S1 (profil maître)** et le **sprint S2 (veille et score)**.
 
 ## Contenu
 
 | Dossier | Rôle |
 | --- | --- |
 | `apps/web` | Interface Next.js 16 : connexion, tableau de bord, réglages, écrans des sprints suivants |
-| `apps/worker` | Workers serveur (squelette : vérifie la configuration et l'accès à la base) |
+| `apps/worker` | Worker de veille : lit les sources, enregistre les offres, calcule les scores |
 | `packages/core` | Schémas Zod, listes de valeurs, prompts versionnés (`prompts/*.v1.txt`) |
 | `supabase/migrations` | Schéma des 11 tables, règles d'accès par ligne, stockage |
 | `tests/rls` | Tests de la migration dans Postgres en mémoire (PGlite), sans Docker |
@@ -22,8 +22,16 @@ Le cahier des charges et le plan d'implémentation sont dans le document « Cahi
 - Les valeurs incertaines sont signalées (« À relire ») et le profil ne peut pas être validé tant qu'il en reste. Âge, situation matrimoniale et références vont dans les champs masqués, jamais envoyés.
 - L'import exige un consentement explicite pour l'envoi du texte du CV à un fournisseur externe ; il est enregistré dans `profiles.consents`.
 - Sans `ANTHROPIC_API_KEY`, l'import est désactivé et la saisie à la main reste disponible.
-- Provisoire : l'extraction s'exécute dans l'application web. Elle passera par la file de tâches du worker au sprint S2.
+- Provisoire : l'extraction s'exécute dans l'application web ; elle rejoindra la file de tâches du worker avec la génération de documents (S3).
 - Le fichier d'origine est gardé dans le dossier privé `documents/<user_id>/cv-source/`.
+
+## Veille et score (S2)
+
+- **Sources** (page Offres) : flux RSS/Atom et APIs au format JSON Feed, en https uniquement. Les alertes e-mail (connexion Gmail) et les pages carrières (navigateur de l'agent de formulaires) arrivent avec les sprints suivants. LinkedIn est refusé : ses conditions interdisent la collecte automatisée.
+- **Sécurité des lectures** : le worker n'ouvre que des adresses publiques. L'adresse IP est contrôlée à la connexion, chaque redirection est revérifiée, la taille et la durée sont bornées.
+- **Score** : le modèle extrait les exigences de l'offre et indique ce que le profil couvre (avec les références du profil) ; le **code** calcule le score (obligatoires 70, souhaitables 20, préférences 10), plafonné à 40 si une exigence éliminatoire manque. Une couverture sans référence valide au profil est ramenée à « absente ». Date limite dépassée ou inconnue : statut « à vérifier ».
+- **Confidentialité** : seul le profil validé est analysé, sans nom, e-mail ni téléphone, et seulement si l'utilisateur a consenti à l'usage d'un modèle externe. Chaque score garde la version du profil et des prompts.
+- Lancer un passage : `pnpm --filter @postula/worker start --once` (variables `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`). Sans `--once`, le worker repasse toutes les `WORKER_TICK_SECONDS` secondes (300 par défaut) ; une source est relue au plus toutes les `VEILLE_INTERVAL_HOURS` heures (24).
 
 ## Règles d'accès
 
@@ -62,7 +70,7 @@ Le critère de sortie de S0 (« un utilisateur crée un compte et ne voit que se
 
 - **Web** : projet Vercel relié au dépôt GitHub, dossier racine `apps/web`, variables `NEXT_PUBLIC_SUPABASE_URL` et `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Chaque push sur `main` déploie.
 - **Base** : projet Supabase hébergé, migrations appliquées avec `pnpm exec supabase db push`. Choisir la région d'hébergement en tenant compte de la loi 2008-12 sur les transferts hors du Sénégal (section 9 du cahier des charges).
-- **Worker** : serveur dédié (S2), avec `SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_KEY`. La clé de service ne va jamais dans l'application web.
+- **Worker** : serveur dédié (processus long, `pnpm --filter @postula/worker start`), avec `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` et `ANTHROPIC_API_KEY`. La clé de service ne va jamais dans l'application web.
 
 ## Compte de démonstration local
 

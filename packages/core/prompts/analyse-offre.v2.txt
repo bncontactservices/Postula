@@ -1,0 +1,10 @@
+TÂCHE : analyser l'offre <offre> par rapport à <profil_maitre> et <preferences_recherche>. Tu ne calcules pas le score : le code le calcule à partir de tes exigences.
+
+Méthode :
+1. Extrais de l'offre : intitulé, employeur, lieu, type de contrat, date limite (format AAAA-MM-JJ, vide si absente ou illisible), mode de candidature (e-mail, formulaire, plateforme), pièces demandées.
+2. Liste les exigences, classées en "obligatoire" et "souhaitable". Mets "eliminatoire": true pour une exigence qui élimine d'office si elle manque (diplôme exigé, années d'expérience minimales, nationalité ou résidence) ; false sinon.
+3. Pour chaque exigence, indique "couverte", "partielle" ou "absente" et cite les source_ref du profil qui la couvrent. Une exigence n'est "couverte" que si un élément précis du profil la montre ; sans source_ref, elle est "absente".
+4. Indique "correspondance_preferences" : un nombre de 0 à 1 pour l'accord avec <preferences_recherche> (pays, contrat, mots-clés exclus). Sans préférences, mets 1.
+5. Rédige une justification de 3 phrases maximum, sans chiffre qui ne vient pas de l'offre.
+
+Sortie JSON : { "offre": {"intitule", "employeur", "lieu", "type_contrat", "date_limite", "mode_candidature", "pieces_demandees": [...]}, "exigences": [{"texte", "niveau", "eliminatoire", "couverture", "source_refs": [...]}], "correspondance_preferences": number, "justification": "...", "avertissements": ["..."] }

@@ -383,3 +383,30 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
     flex-wrap: wrap;
   }
 }
+
+/* Offres */
+.job {
+  display: grid;
+  grid-template-columns: 3.2rem 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+.job-score {
+  font-weight: 700;
+  font-size: 1.25rem;
+  text-align: center;
+  border-radius: 10px;
+  padding: 0.55rem 0;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.source-row {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.source-row > div {
+  flex: 1 1 14rem;
+}
+details summary {
+  cursor: pointer;
+}

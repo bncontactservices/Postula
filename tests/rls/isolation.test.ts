@@ -1,4 +1,4 @@
-import type { PGlite } from "@electric-sql/pglite";
+import type { PGlite, Transaction } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { as, createDb, createUser } from "./db";
 
@@ -36,53 +36,68 @@ beforeAll(async () => {
   alice = await createUser(db, "alice@example.test");
   bob = await createUser(db, "bob@example.test");
 
-  // Alice remplit ses données, comme depuis l'application.
+  const insertOne = async (tx: Transaction, sql: string, params: unknown[] = []) => {
+    const res = await tx.query<{ id: string }>(sql, params);
+    const id = res.rows[0]?.id;
+    if (!id) throw new Error(`aucune ligne : ${sql}`);
+    return id;
+  };
+
+  // 1. Alice déclare son profil et sa source, comme depuis l'application.
   await as(db, "authenticated", alice, async (tx) => {
-    const one = async (sql: string, params: unknown[] = []) => {
-      const res = await tx.query<{ id: string }>(sql, params);
-      const id = res.rows[0]?.id;
-      if (!id) throw new Error(`aucune ligne : ${sql}`);
-      return id;
-    };
-    await one(
+    await insertOne(
+      tx,
       "insert into master_profiles (user_id, version, data) values ($1, 1, '{}') returning id",
       [alice],
     );
-    ids.source = await one(
+    ids.source = await insertOne(
+      tx,
       "insert into job_sources (user_id, type, url) values ($1, 'rss', 'https://exemple.org/flux') returning id",
       [alice],
     );
-    ids.job = await one(
+  });
+
+  // 2. Le worker lit la source et écrit l'offre et son score (clé de service).
+  await as(db, "service_role", null, async (tx) => {
+    ids.job = await insertOne(
+      tx,
       "insert into jobs (user_id, source_id, url, title) values ($1, $2, 'https://exemple.org/offre/1', 'Chargé de suivi-évaluation') returning id",
       [alice, ids.source],
     );
-    ids.application = await one(
+    ids.match = await insertOne(
+      tx,
+      "insert into job_matches (user_id, job_id, score) values ($1, $2, 72) returning id",
+      [alice, ids.job],
+    );
+  });
+
+  // 3. Alice retient l'offre, prépare une candidature et ses réponses.
+  await as(db, "authenticated", alice, async (tx) => {
+    ids.application = await insertOne(
+      tx,
       "insert into applications (user_id, job_id) values ($1, $2) returning id",
       [alice, ids.job],
     );
-    await one(
+    await insertOne(
+      tx,
       "insert into documents (user_id, application_id, kind, format, storage_path) values ($1::uuid, $2, 'cv', 'pdf', $1::text || '/cv.pdf') returning id",
       [alice, ids.application],
     );
-    await one(
+    await insertOne(
+      tx,
       "insert into answers (user_id, question_key, value) values ($1, 'langues', 'français, anglais') returning id",
       [alice],
     );
     await tx.query("insert into audit_log (user_id, event) values ($1, 'profil_importe')", [alice]);
   });
 
-  // Le worker écrit les résultats de tâches avec la clé de service.
-  await as(db, "service_role", null, async (tx) => {
-    const match = await tx.query<{ id: string }>(
-      "insert into job_matches (user_id, job_id, score) values ($1, $2, 72) returning id",
-      [alice, ids.job],
-    );
-    ids.match = match.rows[0]!.id;
-    await tx.query(
+  // 4. Le worker de formulaires écrit son passage.
+  await as(db, "service_role", null, (tx) =>
+    tx.query(
       "insert into form_runs (user_id, application_id, url) values ($1, $2, 'https://exemple.org/postuler')",
       [alice, ids.application],
-    );
-  });
+    ),
+  );
 });
 
 describe("création du compte", () => {
@@ -182,6 +197,55 @@ describe("colonnes réservées aux workers", () => {
         tx.query("update profiles set autonomy_level = 4 where user_id = $1", [alice]),
       ),
     ).rejects.toThrow(/check constraint/);
+  });
+});
+
+describe("veille (S2)", () => {
+  it("l'utilisateur ne crée pas d'offre lui-même : seul le worker le fait", async () => {
+    await expect(
+      as(db, "authenticated", alice, (tx) =>
+        tx.query("insert into jobs (user_id, url) values ($1, 'https://exemple.org/faux')", [alice]),
+      ),
+    ).rejects.toThrow(/permission denied/);
+  });
+
+  it("l'utilisateur ne modifie pas l'état de lecture de ses sources", async () => {
+    await expect(
+      as(db, "authenticated", alice, (tx) =>
+        tx.query("update job_sources set last_error = 'x' where id = $1", [ids.source]),
+      ),
+    ).rejects.toThrow(/permission denied/);
+    const ok = await as(db, "authenticated", alice, (tx) =>
+      tx.query("update job_sources set active = false where id = $1 returning id", [ids.source]),
+    );
+    expect(ok.rows).toHaveLength(1);
+  });
+
+  it("une source doit être en https", async () => {
+    await expect(
+      as(db, "authenticated", alice, (tx) =>
+        tx.query("insert into job_sources (user_id, type, url) values ($1, 'rss', 'http://exemple.org/flux')", [
+          alice,
+        ]),
+      ),
+    ).rejects.toThrow(/check constraint/);
+    await expect(
+      as(db, "authenticated", alice, (tx) =>
+        tx.query("insert into job_sources (user_id, type, url) values ($1, 'rss', 'https://u:p@exemple.org/')", [
+          alice,
+        ]),
+      ),
+    ).rejects.toThrow(/check constraint/);
+  });
+
+  it("le worker écrit le score avec la version du profil et du prompt", async () => {
+    const res = await as(db, "service_role", null, (tx) =>
+      tx.query(
+        "update job_matches set profile_version = 1, prompt_versions = '{\"analyse-offre\":\"v2\"}' where id = $1 returning prompt_versions",
+        [ids.match],
+      ),
+    );
+    expect(res.rows).toHaveLength(1);
   });
 });
 

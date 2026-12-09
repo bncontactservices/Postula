@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 
 export const PROMPTS = {
   systeme: "v1",
-  "analyse-offre": "v1",
+  "analyse-offre": "v2",
   "generation-documents": "v1",
   formulaire: "v1",
 } as const;
